@@ -31,11 +31,13 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
@@ -80,6 +82,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -106,6 +109,7 @@ import com.example.ui.viewmodel.SUPER_ADMIN_EMAIL
 
 @Composable
 fun LoginScreen(viewModel: PosViewModel) {
+    val context = LocalContext.current
     val authState by viewModel.authUiState.collectAsStateWithLifecycle()
     val licenseUiState by viewModel.licenseUiState.collectAsStateWithLifecycle()
     val promoStatus by viewModel.freeLifetimePromoStatus.collectAsStateWithLifecycle()
@@ -294,12 +298,47 @@ fun LoginScreen(viewModel: PosViewModel) {
                             )
                         }
 
-                        Text(
-                            text = "KASLITE • Data Toko Tersimpan 100% Lokal di Perangkat",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                color = Color.White.copy(alpha = 0.78f)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                onClick = { viewModel.openOfficialWebsite(context) },
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color.White.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                                modifier = Modifier.testTag("login_website_link_tablet")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Language,
+                                        contentDescription = "Website Resmi KASLITE",
+                                        tint = Color(0xFFEDE7E7),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "ai-exam-maker.ai.studio",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            color = Color.White,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    )
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.OpenInNew,
+                                        contentDescription = null,
+                                        tint = Color.White.copy(alpha = 0.78f),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "KASLITE • Data Toko Tersimpan 100% Lokal di Perangkat",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    color = Color.White.copy(alpha = 0.78f)
+                                )
                             )
-                        )
+                        }
                     }
                 }
 
@@ -487,6 +526,40 @@ fun LoginScreen(viewModel: PosViewModel) {
                                         lineHeight = 18.sp
                                     )
                                 )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Surface(
+                                    onClick = { viewModel.openOfficialWebsite(context) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color.White.copy(alpha = 0.12f),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                                    modifier = Modifier.testTag("login_website_link_mobile")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Language,
+                                            contentDescription = "Website Resmi KASLITE",
+                                            tint = Color(0xFFEDE7E7),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "Website Resmi: ai-exam-maker.ai.studio",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = Color.White,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        )
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.OpenInNew,
+                                            contentDescription = null,
+                                            tint = Color.White.copy(alpha = 0.78f),
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

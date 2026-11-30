@@ -38,7 +38,9 @@ import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
@@ -622,6 +624,57 @@ fun SettingsScreen(viewModel: PosViewModel) {
                         style = MaterialTheme.typography.bodySmall.copy(color = Slate500)
                     )
                     Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        onClick = { viewModel.openOfficialWebsite(context) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = Sapphire50,
+                        border = BorderStroke(1.dp, Sapphire200),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_official_website_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    Icons.Default.Language,
+                                    contentDescription = "Website Resmi KASLITE",
+                                    tint = AccentBlue,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        text = "Website Resmi KASLITE",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = Slate900
+                                        )
+                                    )
+                                    Text(
+                                        text = "https://ai-exam-maker.ai.studio/",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            color = Slate600,
+                                            fontSize = 11.sp
+                                        )
+                                    )
+                                }
+                            }
+                            Icon(
+                                Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = "Buka Website",
+                                tint = AccentBlue,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
                     var currentRepoSlug by remember { mutableStateOf(viewModel.getSavedGitHubUpdateRepo()) }
                     var showRepoEditDialog by remember { mutableStateOf(false) }
                     OutlinedButton(

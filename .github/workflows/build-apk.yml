@@ -194,6 +194,8 @@ jobs:
           ${FEATURE_NOTES}
 
           Unduh file **kaslite-pos.apk** pada bagian **Assets** di bawah ini untuk menginstal atau menimpa versi sebelumnya tanpa menghapus data kasir.
+
+          Website resmi: https://ai-exam-maker.ai.studio/
           EOF
 
           # Bersihkan & perbarui release alias 'latest-apk' bila sudah ada (tanpa asset lama gerai-una-pos-ai.apk)

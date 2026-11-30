@@ -4079,6 +4079,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
             "unduh file",
             "fitur baru & perbaikan",
             "catatan rilis",
+            "website resmi",
             "assets"
         )
         val lines = rawNotes.lineSequence()
@@ -4295,6 +4296,18 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
             _userMessage.value = "Membuka unduhan APK ${updateInfo.latestVersionName}. Setelah selesai, ketuk file APK untuk menimpa tanpa hapus data."
         }.onFailure { err ->
             _userMessage.value = "Gagal membuka link unduhan: ${err.localizedMessage}"
+        }
+    }
+
+    fun openOfficialWebsite(context: Context) {
+        val url = "https://ai-exam-maker.ai.studio/"
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }.onFailure { err ->
+            _userMessage.value = "Tidak dapat membuka website resmi: ${err.localizedMessage}"
         }
     }
 }
