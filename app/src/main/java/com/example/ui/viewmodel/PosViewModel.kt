@@ -510,12 +510,30 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     private val _preferredPrinterId = MutableStateFlow(hardwareDevicePrefs.getPreferredPrinterId())
     val preferredPrinterId: StateFlow<Long> = _preferredPrinterId.asStateFlow()
 
+    private val initialPersistentLogin: FirebaseSessionStore.PersistentLoginSession? =
+        firebaseSessionStore.getPersistentLoginSession()
+    private val initialRestoredSuperAdmin: Boolean =
+        initialPersistentLogin != null &&
+            initialPersistentLogin.isSuperAdmin &&
+            initialPersistentLogin.userEmail.equals(SUPER_ADMIN_EMAIL, ignoreCase = true) &&
+            firebaseSessionStore.hasSupabaseSession()
+    private val initialRestoredLocal: Boolean =
+        initialPersistentLogin != null && !initialPersistentLogin.isSuperAdmin
+    private val initialHasEnteredApp: Boolean = initialRestoredSuperAdmin || initialRestoredLocal
+
     private val _authUiState = MutableStateFlow(
         FirebaseAuthUiState(
+            hasEnteredApp = initialHasEnteredApp,
+            isCloudSignedIn = initialRestoredSuperAdmin,
+            isOfflineMode = initialRestoredLocal,
+            isSuperAdmin = initialRestoredSuperAdmin,
+            userId = if (initialRestoredSuperAdmin) firebaseSessionStore.getSupabaseUid() else "",
+            userEmail = initialPersistentLogin?.userEmail.orEmpty().ifBlank { firebaseSessionStore.getLastLoginEmail() },
+            fullName = initialPersistentLogin?.userName.orEmpty(),
             deviceId = firebaseSessionStore.getOrCreateDeviceId(),
             deviceName = firebaseSessionStore.getDeviceName(),
             lastEmail = firebaseSessionStore.getLastLoginEmail(),
-            storeName = firebaseSessionStore.getStoreNameHint(),
+            storeName = if (initialRestoredSuperAdmin) "KASLITE Admin Pusat" else firebaseSessionStore.getStoreNameHint(),
             autoSyncEnabled = firebaseSessionStore.isAutoSyncEnabled(),
             lastSyncAt = firebaseSessionStore.getLastSyncAt()
         )
@@ -848,7 +866,9 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private val _currentScreen = MutableStateFlow(Screen.DASHBOARD)
+    private val _currentScreen = MutableStateFlow(
+        if (initialRestoredSuperAdmin) Screen.SUPER_ADMIN else Screen.DASHBOARD
+    )
     val currentScreen: StateFlow<Screen> = _currentScreen.asStateFlow()
 
     fun signInSuperAdminWithSupabase(
@@ -882,6 +902,14 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 val displayName = session.fullName.ifBlank { "Admin Pusat (Egis)" }
+                firebaseSessionStore.savePersistentLoginSession(
+                    userId = 0L,
+                    username = session.email,
+                    userName = displayName,
+                    role = "Owner",
+                    isSuperAdmin = true,
+                    userEmail = session.email
+                )
                 _activeUserName.value = displayName
                 _activeRole.value = "Owner"
                 _currentScreen.value = Screen.SUPER_ADMIN
@@ -927,14 +955,24 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
         _currentScreen.value = screen
     }
 
-    // Active User Role & Account (empty until authenticated via LoginScreen)
-    private val _activeRole = MutableStateFlow("")
+    // Active User Role & Account (restored automatically across app restarts/updates until manual logout)
+    private val _activeRole = MutableStateFlow(
+        when {
+            initialRestoredSuperAdmin -> "Owner"
+            initialRestoredLocal -> initialPersistentLogin?.role.orEmpty()
+            else -> ""
+        }
+    )
     val activeRole: StateFlow<String> = _activeRole.asStateFlow()
 
-    private val _activeUserName = MutableStateFlow("")
+    private val _activeUserName = MutableStateFlow(
+        if (initialHasEnteredApp) initialPersistentLogin?.userName.orEmpty() else ""
+    )
     val activeUserName: StateFlow<String> = _activeUserName.asStateFlow()
 
-    private val _activeUserId = MutableStateFlow(0L)
+    private val _activeUserId = MutableStateFlow(
+        if (initialRestoredLocal) initialPersistentLogin?.userId ?: 0L else 0L
+    )
     val activeUserId: StateFlow<Long> = _activeUserId.asStateFlow()
 
     private val _themeMode = MutableStateFlow("SYSTEM") // "SYSTEM", "LIGHT", "DARK"
@@ -966,6 +1004,16 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
         if (matchedUser != null) {
             _activeUserId.value = matchedUser.id
         }
+        if (_authUiState.value.hasEnteredApp && !_authUiState.value.isSuperAdmin) {
+            firebaseSessionStore.savePersistentLoginSession(
+                userId = matchedUser?.id ?: _activeUserId.value,
+                username = matchedUser?.username.orEmpty(),
+                userName = userName,
+                role = role,
+                isSuperAdmin = false,
+                userEmail = _authUiState.value.userEmail
+            )
+        }
         viewModelScope.launch {
             repository.setSetting("active_role", role)
             repository.setSetting("active_user_name", userName)
@@ -977,6 +1025,16 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
         val roleDisplay = if (user.role.equals("owner", true)) "Owner" else "Kasir"
         _activeRole.value = roleDisplay
         _activeUserName.value = user.name
+        if (_authUiState.value.hasEnteredApp) {
+            firebaseSessionStore.savePersistentLoginSession(
+                userId = user.id,
+                username = user.username,
+                userName = user.name,
+                role = roleDisplay,
+                isSuperAdmin = false,
+                userEmail = _authUiState.value.userEmail
+            )
+        }
         viewModelScope.launch {
             repository.setSetting("active_role", roleDisplay)
             repository.setSetting("active_user_name", user.name)
@@ -1104,6 +1162,62 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 refreshLicenseStateFromStore()
+                if (initialRestoredSuperAdmin) {
+                    loadSuperAdminLicenses()
+                } else if (initialRestoredLocal && initialPersistentLogin != null) {
+                    val localUsers = extDao.getAllUsersList()
+                    val matchedUser = localUsers.firstOrNull {
+                        it.id == initialPersistentLogin.userId && it.isActive
+                    } ?: localUsers.firstOrNull {
+                        initialPersistentLogin.username.isNotBlank() &&
+                            it.username.equals(initialPersistentLogin.username, ignoreCase = true) &&
+                            it.isActive
+                    } ?: localUsers.firstOrNull {
+                        initialPersistentLogin.userName.isNotBlank() &&
+                            it.name.equals(initialPersistentLogin.userName, ignoreCase = true) &&
+                            it.isActive
+                    }
+                    if (matchedUser != null) {
+                        val roleDisplay = if (matchedUser.role.equals("owner", ignoreCase = true)) "Owner" else "Kasir"
+                        _activeUserId.value = matchedUser.id
+                        _activeRole.value = roleDisplay
+                        _activeUserName.value = matchedUser.name
+                        val snap = firebaseSessionStore.getLicenseSnapshot()
+                        val resolvedEmail = snap?.ownerEmail.orEmpty().ifBlank { initialPersistentLogin.userEmail }
+                        firebaseSessionStore.savePersistentLoginSession(
+                            userId = matchedUser.id,
+                            username = matchedUser.username,
+                            userName = matchedUser.name,
+                            role = roleDisplay,
+                            isSuperAdmin = false,
+                            userEmail = resolvedEmail
+                        )
+                        _authUiState.update {
+                            it.copy(
+                                hasEnteredApp = true,
+                                isOfflineMode = true,
+                                userEmail = resolvedEmail,
+                                fullName = matchedUser.name
+                            )
+                        }
+                        if (_licenseUiState.value.isLockedToProductOnly) {
+                            _currentScreen.value = Screen.PRODUK
+                        }
+                    } else {
+                        firebaseSessionStore.clearPersistentLoginSession()
+                        _activeUserId.value = 0L
+                        _activeRole.value = ""
+                        _activeUserName.value = ""
+                        _authUiState.update {
+                            it.copy(
+                                hasEnteredApp = false,
+                                isOfflineMode = false,
+                                isCloudSignedIn = false,
+                                isSuperAdmin = false
+                            )
+                        }
+                    }
+                }
                 syncCustomerLicenseSilently(force = true)
                 refreshFreeLifetimePromoStatus()
             } catch (_: Exception) {
@@ -1338,6 +1452,14 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                 val newUserId = repository.saveUserWithPermissions(adminUser, fullPermissions)
 
                 firebaseSessionStore.setOfflineBypass(false)
+                firebaseSessionStore.savePersistentLoginSession(
+                    userId = newUserId,
+                    username = cleanUsername,
+                    userName = cleanFull,
+                    role = "Owner",
+                    isSuperAdmin = false,
+                    userEmail = state.verifiedGoogleEmail
+                )
                 _activeUserId.value = newUserId
                 _activeRole.value = "Owner"
                 _activeUserName.value = cleanFull
@@ -1431,6 +1553,15 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                         repository.setSetting("active_user_name", user.name)
 
                         val snap = firebaseSessionStore.getLicenseSnapshot()
+                        val resolvedEmail = snap?.ownerEmail ?: _authUiState.value.userEmail
+                        firebaseSessionStore.savePersistentLoginSession(
+                            userId = user.id,
+                            username = user.username,
+                            userName = user.name,
+                            role = roleDisplay,
+                            isSuperAdmin = false,
+                            userEmail = resolvedEmail
+                        )
                         _authUiState.update {
                             it.copy(
                                 hasEnteredApp = true,
@@ -1616,6 +1747,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                     supabaseRepository.signOut()
                 }
                 firebaseSessionStore.setOfflineBypass(false)
+                firebaseSessionStore.clearPersistentLoginSession()
             }
             _activeUserId.value = 0L
             _activeRole.value = ""
@@ -3376,6 +3508,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                     licensesJob?.cancel()
                     supabaseRepository.signOut()
                     firebaseSessionStore.setOfflineBypass(false)
+                    firebaseSessionStore.clearPersistentLoginSession()
                     firebaseSessionStore.setStoreNameHint("Toko Saya")
                 }
                 repository.resetDatabaseToInitial()
@@ -4300,7 +4433,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openOfficialWebsite(context: Context) {
-        val url = "https://ai-exam-maker.ai.studio/"
+        val url = "https://kaslite-smart-pos.ai.studio/"
         runCatching {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

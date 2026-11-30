@@ -658,7 +658,7 @@ fun SettingsScreen(viewModel: PosViewModel) {
                                         )
                                     )
                                     Text(
-                                        text = "https://ai-exam-maker.ai.studio/",
+                                        text = "https://kaslite-smart-pos.ai.studio/",
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             color = Slate600,
                                             fontSize = 11.sp

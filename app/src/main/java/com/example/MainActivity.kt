@@ -546,7 +546,7 @@ fun MainAppContent(viewModel: PosViewModel) {
                                     )
                                 )
                                 Text(
-                                    text = "ai-exam-maker.ai.studio",
+                                    text = "kaslite-smart-pos.ai.studio",
                                     style = MaterialTheme.typography.labelSmall.copy(color = Slate500)
                                 )
                             }

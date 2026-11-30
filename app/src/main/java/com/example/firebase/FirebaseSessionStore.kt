@@ -230,4 +230,65 @@ class FirebaseSessionStore(context: Context) {
             .remove("pin_lockout_until")
             .apply()
     }
+
+    data class PersistentLoginSession(
+        val isLoggedIn: Boolean = false,
+        val userId: Long = 0L,
+        val username: String = "",
+        val userName: String = "",
+        val role: String = "",
+        val isSuperAdmin: Boolean = false,
+        val userEmail: String = ""
+    )
+
+    fun savePersistentLoginSession(
+        userId: Long,
+        username: String,
+        userName: String,
+        role: String,
+        isSuperAdmin: Boolean,
+        userEmail: String
+    ) {
+        prefs.edit()
+            .putBoolean("persist_logged_in", true)
+            .putLong("persist_user_id", userId)
+            .putString("persist_username", username)
+            .putString("persist_user_name", userName)
+            .putString("persist_role", role)
+            .putBoolean("persist_is_super_admin", isSuperAdmin)
+            .putString("persist_user_email", userEmail)
+            .commit()
+    }
+
+    fun getPersistentLoginSession(): PersistentLoginSession? {
+        if (!prefs.getBoolean("persist_logged_in", false)) return null
+        val isSuper = prefs.getBoolean("persist_is_super_admin", false)
+        val userId = prefs.getLong("persist_user_id", 0L)
+        val username = prefs.getString("persist_username", "") ?: ""
+        val userName = prefs.getString("persist_user_name", "") ?: ""
+        val role = prefs.getString("persist_role", "") ?: ""
+        val userEmail = prefs.getString("persist_user_email", "") ?: ""
+        if (!isSuper && userName.isBlank() && username.isBlank()) return null
+        return PersistentLoginSession(
+            isLoggedIn = true,
+            userId = userId,
+            username = username,
+            userName = userName,
+            role = role,
+            isSuperAdmin = isSuper,
+            userEmail = userEmail
+        )
+    }
+
+    fun clearPersistentLoginSession() {
+        prefs.edit()
+            .remove("persist_logged_in")
+            .remove("persist_user_id")
+            .remove("persist_username")
+            .remove("persist_user_name")
+            .remove("persist_role")
+            .remove("persist_is_super_admin")
+            .remove("persist_user_email")
+            .commit()
+    }
 }

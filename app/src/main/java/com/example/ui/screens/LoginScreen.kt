@@ -318,7 +318,7 @@ fun LoginScreen(viewModel: PosViewModel) {
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
-                                        text = "ai-exam-maker.ai.studio",
+                                        text = "kaslite-smart-pos.ai.studio",
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             color = Color.White,
                                             fontWeight = FontWeight.SemiBold
@@ -546,7 +546,7 @@ fun LoginScreen(viewModel: PosViewModel) {
                                             modifier = Modifier.size(14.dp)
                                         )
                                         Text(
-                                            text = "Website Resmi: ai-exam-maker.ai.studio",
+                                            text = "Website Resmi: kaslite-smart-pos.ai.studio",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 color = Color.White,
                                                 fontWeight = FontWeight.SemiBold

@@ -1899,4 +1899,105 @@ class ExampleRobolectricTest {
         assertEquals(0, fullPromo.yearlyRemaining)
         assertFalse(fullPromo.isActiveWithSlots)
     }
+
+    @Test
+    fun `test persistent single-login survives app restart or APK update until manual logout`() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val store = com.example.firebase.FirebaseSessionStore(app)
+        store.clearPersistentLoginSession()
+        store.clearSupabaseSession()
+        store.clearLicenseSnapshot()
+
+        val db = GeraiUnaDatabase.getDatabase(app)
+        val repo = PosRepository(db)
+        val ownerId = repo.saveUserWithPermissions(
+            UserAccountEntity(
+                name = "Budi Owner",
+                username = "budi_owner",
+                role = "owner",
+                pinHash = GeraiUnaDatabase.hashPin("123456"),
+                isActive = true
+            ),
+            ALL_PERMISSION_MENU_KEYS.associateWith { true }
+        )
+
+        // 1. Fresh ViewModel before login starts logged out
+        val vmBeforeLogin = com.example.ui.viewmodel.PosViewModel(app)
+        assertFalse(vmBeforeLogin.authUiState.value.hasEnteredApp)
+
+        // 2. Log in once with valid credentials
+        vmBeforeLogin.loginWithLocalCredentials("budi_owner", "123456")
+        val deadline = System.currentTimeMillis() + 5000L
+        while (!vmBeforeLogin.authUiState.value.hasEnteredApp && System.currentTimeMillis() < deadline) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            kotlinx.coroutines.delay(50)
+        }
+        assertTrue("Local login must succeed", vmBeforeLogin.authUiState.value.hasEnteredApp)
+        assertNotNull(store.getPersistentLoginSession())
+
+        // 3. Simulate app restart or APK update by instantiating a brand-new PosViewModel
+        val vmAfterRestart = com.example.ui.viewmodel.PosViewModel(app)
+        assertTrue("User must remain logged in immediately after restart/update", vmAfterRestart.authUiState.value.hasEnteredApp)
+        assertEquals("Owner", vmAfterRestart.activeRole.value)
+        assertEquals("Budi Owner", vmAfterRestart.activeUserName.value)
+        assertEquals(ownerId, vmAfterRestart.activeUserId.value)
+
+        // Allow init IO verification to finish and confirm session remains active
+        kotlinx.coroutines.delay(300)
+        assertTrue("Active user must stay logged in after Room DB verification", vmAfterRestart.authUiState.value.hasEnteredApp)
+
+        // 4. Manual logout clears persistent session so next restart requires login
+        vmAfterRestart.logoutToLoginScreen()
+        assertFalse(vmAfterRestart.authUiState.value.hasEnteredApp)
+        assertNull(store.getPersistentLoginSession())
+
+        val vmAfterLogoutRestart = com.example.ui.viewmodel.PosViewModel(app)
+        assertFalse("After manual logout, restart must return to login screen", vmAfterLogoutRestart.authUiState.value.hasEnteredApp)
+
+        // 5. Deactivated user session cannot auto-enter after Room DB verification
+        store.savePersistentLoginSession(
+            userId = ownerId,
+            username = "budi_owner",
+            userName = "Budi Owner",
+            role = "Owner",
+            isSuperAdmin = false,
+            userEmail = "budi@toko.id"
+        )
+        db.extendedPosDao().updateUser(
+            db.extendedPosDao().getAllUsersList().first { it.id == ownerId }.copy(isActive = false)
+        )
+        val vmDeactivated = com.example.ui.viewmodel.PosViewModel(app)
+        val deactivateDeadline = System.currentTimeMillis() + 5000L
+        while (vmDeactivated.authUiState.value.hasEnteredApp && System.currentTimeMillis() < deactivateDeadline) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            kotlinx.coroutines.delay(50)
+        }
+        assertFalse("Inactive user must be logged out during startup verification", vmDeactivated.authUiState.value.hasEnteredApp)
+        assertNull(store.getPersistentLoginSession())
+
+        // 6. Super Admin persistent session restores to Screen.SUPER_ADMIN when Supabase session exists
+        store.saveSupabaseSession(
+            accessToken = "dummy-access-token",
+            refreshToken = "dummy-refresh-token",
+            uid = "super-uid-1",
+            email = SUPER_ADMIN_EMAIL,
+            fullName = "Admin Pusat (Egis)"
+        )
+        store.savePersistentLoginSession(
+            userId = 0L,
+            username = SUPER_ADMIN_EMAIL,
+            userName = "Admin Pusat (Egis)",
+            role = "Owner",
+            isSuperAdmin = true,
+            userEmail = SUPER_ADMIN_EMAIL
+        )
+        val vmSuperAdminRestart = com.example.ui.viewmodel.PosViewModel(app)
+        assertTrue(vmSuperAdminRestart.authUiState.value.hasEnteredApp)
+        assertTrue(vmSuperAdminRestart.authUiState.value.isSuperAdmin)
+        assertEquals(Screen.SUPER_ADMIN, vmSuperAdminRestart.currentScreen.value)
+
+        vmSuperAdminRestart.logoutToLoginScreen()
+        assertFalse(vmSuperAdminRestart.authUiState.value.hasEnteredApp)
+        assertNull(store.getPersistentLoginSession())
+    }
 }

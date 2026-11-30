@@ -1,16 +1,23 @@
 # Catatan Rilis & Fitur Baru KASLITE POS
 
+## v1.6.2
+- Login Sekali Saja (Tetap Login Otomatis): Sesi login tersimpan permanen walau aplikasi ditutup atau diperbarui ke versi baru, hingga pengguna keluar (logout) secara manual.
+- Tautan Website Resmi KASLITE: Akses langsung website resmi aplikasi di https://kaslite-smart-pos.ai.studio/ dari halaman masuk, menu samping, dan pengaturan.
+- Logo Resmi KASLITE Baru & UI Selaras Logo: Ikon aplikasi peluncur (adaptif, bundar, dan ikon bertema), palet warna krem porselen hangat dan hitam obsidian, serta tipografi modern Space Grotesk & Plus Jakarta Sans tanpa mengurangi fitur yang sudah ada.
+- Rincian Fitur Baru Saat Cek Update: Menu cek pembaruan aplikasi otomatis menampilkan daftar fitur baru yang akan tiba sebelum mengunduh APK.
+
 ## v1.6.1
 - Logo Resmi KASLITE Baru: Ikon aplikasi peluncur (adaptif, bundar, dan ikon bertema) serta lencana logo di bilah atas, menu samping, dan halaman masuk kini memakai logo KL terbaru.
 - Penyegaran Tampilan UI Selaras Logo: Palet warna krem porselen hangat dan hitam obsidian dengan tipografi modern Space Grotesk & Plus Jakarta Sans di mode terang maupun gelap, tanpa mengurangi fitur yang sudah ada.
+- Login Sekali Saja (Tetap Login Otomatis): Sesi login tersimpan permanen walau aplikasi ditutup atau diperbarui ke versi baru, hingga pengguna keluar (logout) secara manual.
 - Rincian Fitur Baru Saat Cek Update: Menu cek pembaruan aplikasi otomatis menampilkan daftar fitur baru yang akan tiba sebelum mengunduh APK.
-- Tautan Website Resmi KASLITE: Akses langsung website resmi aplikasi di https://ai-exam-maker.ai.studio/ dari halaman masuk, menu samping, dan pengaturan.
+- Tautan Website Resmi KASLITE: Akses langsung website resmi aplikasi di https://kaslite-smart-pos.ai.studio/ dari halaman masuk, menu samping, dan pengaturan.
 
 ## v1.6.0
 - Logo Resmi KASLITE Baru: Ikon aplikasi peluncur (adaptif, bundar, dan ikon bertema) serta lencana logo di bilah atas, menu samping, dan halaman masuk kini memakai logo KL terbaru.
 - Penyegaran Tampilan UI Selaras Logo: Palet warna krem porselen hangat dan hitam obsidian dengan tipografi modern Space Grotesk & Plus Jakarta Sans di mode terang maupun gelap, tanpa mengurangi fitur yang sudah ada.
 - Rincian Fitur Baru Saat Cek Update: Menu cek pembaruan aplikasi otomatis menampilkan daftar fitur baru yang akan tiba sebelum mengunduh APK.
-- Tautan Website Resmi KASLITE: Akses langsung website resmi aplikasi di https://ai-exam-maker.ai.studio/ dari halaman masuk, menu samping, dan pengaturan.
+- Tautan Website Resmi KASLITE: Akses langsung website resmi aplikasi di https://kaslite-smart-pos.ai.studio/ dari halaman masuk, menu samping, dan pengaturan.
 
 ## v1.5.1
 - Kasir & Produk Digital: Tambah belanja digital di kasir otomatis menghitung nominal transfer dan tarif admin bertingkat sesuai saldo kas/bank, serta form tambah produk digital terpisah penuh dari produk fisik.
