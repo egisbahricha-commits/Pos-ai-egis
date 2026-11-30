@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,7 +39,6 @@ import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
-import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Store
@@ -79,7 +79,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -92,6 +94,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material.icons.filled.CardGiftcard
+import com.example.R
 import com.example.data.entity.UserAccountEntity
 import com.example.firebase.FreeLifetimePromoStatus
 import com.example.firebase.LicenseAccessStatus
@@ -218,7 +221,7 @@ fun LoginScreen(viewModel: PosViewModel) {
                         .fillMaxHeight()
                         .background(
                             Brush.linearGradient(
-                                listOf(Sapphire900, AccentBlue, ModuleKasir)
+                                listOf(Color(0xFF100F0F), Color(0xFF1E1B1B), Color(0xFF2E2828))
                             )
                         )
                         .padding(32.dp)
@@ -245,14 +248,12 @@ fun LoginScreen(viewModel: PosViewModel) {
                                     }
                                     .testTag("kaslite_logo_tap_tablet")
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        Icons.Default.PointOfSale,
-                                        contentDescription = "Logo KASLITE",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(30.dp)
-                                    )
-                                }
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_kaslite_logo),
+                                    contentDescription = "Logo KASLITE",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
                             }
                             Spacer(modifier = Modifier.height(20.dp))
                             Text(
@@ -424,7 +425,7 @@ fun LoginScreen(viewModel: PosViewModel) {
                             modifier = Modifier
                                 .background(
                                     Brush.linearGradient(
-                                        listOf(Sapphire900, AccentBlue, ModuleKasir)
+                                        listOf(Color(0xFF100F0F), Color(0xFF1E1B1B), Color(0xFF2E2828))
                                     )
                                 )
                                 .padding(20.dp)
@@ -448,11 +449,11 @@ fun LoginScreen(viewModel: PosViewModel) {
                                             .testTag("kaslite_logo_tap_mobile"),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(
-                                            Icons.Default.PointOfSale,
+                                        Image(
+                                            painter = painterResource(id = R.drawable.ic_kaslite_logo),
                                             contentDescription = "Logo KASLITE",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(24.dp)
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(12.dp))

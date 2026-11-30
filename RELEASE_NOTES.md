@@ -1,0 +1,12 @@
+# Catatan Rilis & Fitur Baru KASLITE POS
+
+## v1.5.1
+- Kasir & Produk Digital: Tambah belanja digital di kasir otomatis menghitung nominal transfer dan tarif admin bertingkat sesuai saldo kas/bank, serta form tambah produk digital terpisah penuh dari produk fisik.
+- Paket Lisensi Fleksibel & Perpanjangan: Admin Pusat dapat menerbitkan dan memperpanjang lisensi pelanggan dalam pilihan 1 Bulan (30 hari), 1 Tahun (365 hari), atau Selamanya tanpa menghapus sisa masa aktif.
+- Promo Pendaftar Pertama (Gratis Selamanya & Gratis 1 Tahun): Kuota promo dapat diatur langsung oleh Admin Pusat, tampil otomatis di halaman pendaftaran, dan diverifikasi aman di server Supabase.
+- Rincian Fitur Baru Saat Cek Update: Saat memeriksa pembaruan aplikasi, pengguna langsung melihat daftar fitur baru yang akan tiba sebelum mengunduh APK.
+- Penandatanganan APK Konsisten: Verifikasi sertifikat APK otomatis di setiap build agar pembaruan versi berikutnya berjalan mulus.
+
+## v1.4
+- Konfirmasi Donasi & Laporan Bug Terintegrasi: Pengguna dapat mengirim konfirmasi donasi dan laporan kendala langsung ke Admin Pusat melalui Supabase.
+- Verifikasi Lisensi & Keamanan Akun: Perlindungan anti-ubah jam perangkat, pembatasan percobaan PIN 6 digit, dan keamanan ekstraksi backup `.kaslite`.

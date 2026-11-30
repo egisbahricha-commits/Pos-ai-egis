@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -756,6 +757,11 @@ fun QuickShortcutButton(
                 .padding(vertical = 10.dp, horizontal = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            val resolvedIconColor = if (LocalIsDarkTheme.current && color.luminance() < 0.08f) {
+                Color(0xFFEDE7E7)
+            } else {
+                color
+            }
             Box(
                 modifier = Modifier
                     .size(34.dp)
@@ -763,7 +769,7 @@ fun QuickShortcutButton(
                     .background(SurfaceStrong),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
+                Icon(icon, contentDescription = null, tint = resolvedIconColor, modifier = Modifier.size(18.dp))
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text(

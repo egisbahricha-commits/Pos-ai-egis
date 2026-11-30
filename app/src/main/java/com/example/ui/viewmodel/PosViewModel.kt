@@ -4007,7 +4007,8 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
         val latestVersionName: String,
         val latestVersionCode: Int,
         val releaseNotes: String,
-        val apkDownloadUrl: String
+        val apkDownloadUrl: String,
+        val featureHighlights: List<String> = emptyList()
     )
 
     private val _isCheckingUpdate = MutableStateFlow(false)
@@ -4071,6 +4072,40 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
         return preferredUrl.ifBlank { newestFallbackUrl }.ifBlank { releaseObj.optString("html_url", "").trim() }
     }
 
+    internal fun extractFeatureHighlights(rawNotes: String): List<String> {
+        if (rawNotes.isBlank()) return emptyList()
+        val ignoredPrefixes = listOf(
+            "pembaruan kaslite pos versi",
+            "unduh file",
+            "fitur baru & perbaikan",
+            "catatan rilis",
+            "assets"
+        )
+        val lines = rawNotes.lineSequence()
+            .map { raw ->
+                raw.trim()
+                    .removePrefix("### ")
+                    .removePrefix("## ")
+                    .removePrefix("# ")
+                    .removePrefix("- ")
+                    .removePrefix("* ")
+                    .removePrefix("• ")
+                    .replace(Regex("""^\d+\.\s+"""), "")
+                    .replace("**", "")
+                    .replace("__", "")
+                    .replace("`", "")
+                    .trim()
+            }
+            .filter { line ->
+                line.isNotBlank() &&
+                    !line.matches(Regex("""^kode\s*[:#]?\s*\d+$""", RegexOption.IGNORE_CASE)) &&
+                    ignoredPrefixes.none { prefix -> line.lowercase(Locale.ROOT).startsWith(prefix) }
+            }
+            .distinct()
+            .toList()
+        return lines
+    }
+
     internal fun parseReleaseToUpdateInfo(
         rootObj: org.json.JSONObject,
         currentVersionName: String,
@@ -4078,8 +4113,14 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     ): Pair<Boolean, AppUpdateInfo> {
         val tagName = rootObj.optString("tag_name", "").trim()
         val releaseTitle = rootObj.optString("name", "").trim()
-        val releaseNotes = rootObj.optString("body", "Pembaruan sistem dan perbaikan bug KASLITE.")
+        val rawBody = rootObj.optString("body", "Pembaruan sistem dan perbaikan bug KASLITE.")
             .ifBlank { "Pembaruan sistem dan perbaikan bug KASLITE." }
+        val highlights = extractFeatureHighlights(rawBody)
+        val cleanNotes = if (highlights.isNotEmpty()) {
+            highlights.joinToString("\n") { "• $it" }
+        } else {
+            rawBody.replace("**", "").trim()
+        }
         val apkUrl = selectBestApkDownloadUrl(rootObj)
 
         val resolvedVersionLabel = when {
@@ -4091,7 +4132,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
             tagName.isNotBlank() -> tagName
             else -> "v$currentVersionName"
         }
-        val remoteCode = parseRemoteVersionCode("$releaseTitle\n$releaseNotes")
+        val remoteCode = parseRemoteVersionCode("$releaseTitle\n$rawBody")
         val hasNewerVersionName = isRemoteVersionNewer(resolvedVersionLabel, currentVersionName)
         val hasNewerVersionCode = remoteCode != null && remoteCode > currentVersionCode
         val hasNewerVersion = hasNewerVersionName || hasNewerVersionCode
@@ -4099,8 +4140,9 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
         val info = AppUpdateInfo(
             latestVersionName = resolvedVersionLabel,
             latestVersionCode = remoteCode ?: (currentVersionCode + if (hasNewerVersion) 1 else 0),
-            releaseNotes = releaseNotes,
-            apkDownloadUrl = apkUrl
+            releaseNotes = cleanNotes,
+            apkDownloadUrl = apkUrl,
+            featureHighlights = highlights
         )
         return hasNewerVersion to info
     }
@@ -4185,23 +4227,40 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                     BuildConfig.VERSION_CODE
                 )
 
-                // If /releases/latest used a non-version tag like 'latest-apk', scan recent releases for a versioned release too
-                if (!hasNewerVersion && parseVersionParts(updateInfo.latestVersionName).isEmpty()) {
-                    val (listCode, listText) = fetchGitHubJson("https://api.github.com/repos/$normalizedSlug/releases?per_page=10")
-                    if (listCode in 200..299) {
-                        val arr = org.json.JSONArray(listText)
-                        for (i in 0 until arr.length()) {
-                            val rel = arr.optJSONObject(i) ?: continue
-                            if (rel.optBoolean("draft", false) || rel.optBoolean("prerelease", false)) continue
-                            val (candidateNewer, candidateInfo) = parseReleaseToUpdateInfo(
-                                rel,
-                                BuildConfig.VERSION_NAME,
-                                BuildConfig.VERSION_CODE
-                            )
-                            if (candidateNewer && candidateInfo.apkDownloadUrl.isNotBlank()) {
-                                hasNewerVersion = true
-                                updateInfo = candidateInfo
-                                break
+                // Fetch recent releases to handle 'latest-apk' alias tags OR combine feature notes across skipped versions
+                if (hasNewerVersion || parseVersionParts(updateInfo.latestVersionName).isEmpty()) {
+                    runCatching {
+                        val (listCode, listText) = fetchGitHubJson("https://api.github.com/repos/$normalizedSlug/releases?per_page=10")
+                        if (listCode in 200..299) {
+                            val arr = org.json.JSONArray(listText)
+                            val aggregatedFeatures = mutableListOf<String>()
+                            var selectedFromList = false
+                            for (i in 0 until arr.length()) {
+                                val rel = arr.optJSONObject(i) ?: continue
+                                if (rel.optBoolean("draft", false) || rel.optBoolean("prerelease", false)) continue
+                                val tag = rel.optString("tag_name", "").trim()
+                                if (tag.equals("latest-apk", ignoreCase = true)) continue
+                                val (candidateNewer, candidateInfo) = parseReleaseToUpdateInfo(
+                                    rel,
+                                    BuildConfig.VERSION_NAME,
+                                    BuildConfig.VERSION_CODE
+                                )
+                                if (candidateNewer && candidateInfo.apkDownloadUrl.isNotBlank()) {
+                                    if (!hasNewerVersion || !selectedFromList && parseVersionParts(updateInfo.latestVersionName).isEmpty()) {
+                                        hasNewerVersion = true
+                                        updateInfo = candidateInfo
+                                        selectedFromList = true
+                                    }
+                                    candidateInfo.featureHighlights.forEach { feat ->
+                                        if (feat !in aggregatedFeatures) aggregatedFeatures.add(feat)
+                                    }
+                                }
+                            }
+                            if (aggregatedFeatures.isNotEmpty()) {
+                                updateInfo = updateInfo.copy(
+                                    featureHighlights = aggregatedFeatures,
+                                    releaseNotes = aggregatedFeatures.joinToString("\n") { "• $it" }
+                                )
                             }
                         }
                     }

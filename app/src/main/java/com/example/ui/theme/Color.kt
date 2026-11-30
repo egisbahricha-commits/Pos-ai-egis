@@ -7,21 +7,21 @@ import androidx.compose.ui.text.TextStyle
 
 val LocalIsDarkTheme = staticCompositionLocalOf { false }
 
-// Fixed Light & Dark Token Helpers
-internal val LightBgCanvas = Color(0xFFF3F5F8)
-internal val DarkBgCanvas = Color(0xFF0B1120)
+// Signature KASLITE ("KL") Brand Surfaces — Warm Porcelain Alabaster & Obsidian Ink
+internal val LightBgCanvas = Color(0xFFF6F3F3)
+internal val DarkBgCanvas = Color(0xFF100F0F)
 
 internal val LightSurfaceWhite = Color(0xFFFFFFFF)
-internal val DarkSurfaceWhite = Color(0xFF151F32)
+internal val DarkSurfaceWhite = Color(0xFF1A1818)
 
-internal val LightSurfaceStrong = Color(0xFFF1F5F9)
-internal val DarkSurfaceStrong = Color(0xFF1E293B)
+internal val LightSurfaceStrong = Color(0xFFEDE7E7)
+internal val DarkSurfaceStrong = Color(0xFF262323)
 
-internal val LightBorderDefault = Color(0xFFE2E8F0)
-internal val DarkBorderDefault = Color(0xFF283548)
+internal val LightBorderDefault = Color(0xFFE4DCDC)
+internal val DarkBorderDefault = Color(0xFF332E2E)
 
-internal val LightBorderInput = Color(0xFFCBD5E1)
-internal val DarkBorderInput = Color(0xFF334155)
+internal val LightBorderInput = Color(0xFFCFC6C6)
+internal val DarkBorderInput = Color(0xFF423D3D)
 
 // Theme-Adaptive Surface & Neutral Tokens
 val BgCanvas: Color
@@ -40,33 +40,33 @@ val BorderInput: Color
     @Composable get() = if (LocalIsDarkTheme.current) DarkBorderInput else LightBorderInput
 
 val DisabledBg: Color
-    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF1E293B) else Color(0xFFE2E8F0)
+    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF262323) else Color(0xFFE6DFDF)
 
 val DisabledText: Color
-    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF64748B) else Color(0xFF94A3B8)
+    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF7D7474) else Color(0xFF9C9494)
 
 val ChipActive: Color
-    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF2563EB) else Color(0xFF1E293B)
+    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF3A3535) else Color(0xFF181616)
 
-// Primary Royal Blue Accent
+// Signature Primary Ink Accent (Obsidian Noir in Light, Warm Umber-Charcoal in Dark for dual contrast)
 val AccentBlue: Color
-    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF60A5FA) else Color(0xFF1D4ED8)
+    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF7D695D) else Color(0xFF181616)
 
 val AccentBlueSoft: Color
-    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF1E3A5F) else Color(0xFFDBEAFE)
+    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF2D2726) else Color(0xFFEDE7E7)
 
-// Sapphire Blue Palette
-val Sapphire900 = Color(0xFF0F172A)
+// Editorial Obsidian & Alabaster Tonal Scale
+val Sapphire900 = Color(0xFF121010)
 val Sapphire800: Color
-    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF93C5FD) else Color(0xFF1D4ED8)
-val Sapphire700 = Color(0xFF1E40AF)
-val Sapphire600 = Color(0xFF2563EB)
-val Sapphire500 = Color(0xFF3B82F6)
+    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFFEDE7E7) else Color(0xFF1E1B1B)
+val Sapphire700 = Color(0xFF2A2626)
+val Sapphire600 = Color(0xFF3C3636)
+val Sapphire500 = Color(0xFF5A5252)
 val Sapphire200: Color
-    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF1E3A8A) else Color(0xFFBFDBFE)
-val Sapphire100 = Color(0xFFDBEAFE)
+    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF3D3636) else Color(0xFFDAD1D1)
+val Sapphire100 = Color(0xFFEDE7E7)
 val Sapphire50: Color
-    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF172554) else Color(0xFFEFF6FF)
+    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF221F1F) else Color(0xFFF5F1F1)
 
 // Emerald Green Palette (Success / Laba / Kasir)
 val Emerald900 = Color(0xFF064E3B)
@@ -93,43 +93,43 @@ val Rose500: Color
 val Rose100: Color
     @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF450A0A) else Color(0xFFFEE2E2)
 
-// Theme-Adaptive Slate Neutral Scale (flips cleanly in Dark Mode)
-val Slate950 = Color(0xFF020617)
+// Theme-Adaptive Warm Charcoal Neutral Scale (harmonized with #EDE7E7 logo paper)
+val Slate950 = Color(0xFF0B0A0A)
 val Slate900: Color
-    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFFF8FAFC) else Color(0xFF0F172A)
+    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFFF6F2F2) else Color(0xFF141212)
 val Slate800: Color
-    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFFE2E8F0) else Color(0xFF1E293B)
+    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFFE4DCDC) else Color(0xFF1F1C1C)
 val Slate700: Color
-    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFFCBD5E1) else Color(0xFF334155)
+    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFFC8BFBF) else Color(0xFF353030)
 val Slate600: Color
-    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF94A3B8) else Color(0xFF475569)
+    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFFA39A9A) else Color(0xFF4D4747)
 val Slate500: Color
-    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF94A3B8) else Color(0xFF64748B)
+    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF9E9595) else Color(0xFF6A6262)
 val Slate400: Color
-    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF64748B) else Color(0xFF94A3B8)
+    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF756D6D) else Color(0xFF968E8E)
 val Slate300: Color
-    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF475569) else Color(0xFFCBD5E1)
+    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF4A4444) else Color(0xFFCCC4C4)
 val Slate200: Color
-    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF334155) else Color(0xFFE2E8F0)
+    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF332E2E) else Color(0xFFE4DCDC)
 val Slate100: Color
-    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF1E293B) else Color(0xFFF1F5F9)
+    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF252121) else Color(0xFFF1ECEC)
 val Slate50: Color
-    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF1E293B) else Color(0xFFF8FAFC)
+    @Composable get() = if (LocalIsDarkTheme.current) Color(0xFF1E1B1B) else Color(0xFFF8F5F5)
 
-// Module Colors
-val ModuleBeranda = Color(0xFF334155)
-val ModuleKasir = Color(0xFF0F766E)
-val ModuleProduk = Color(0xFFB45309)
-val ModuleLaporan = Color(0xFF6D28D9)
-val ModuleKas = Color(0xFF0E7490)
-val ModulePengaturan = Color(0xFF1E293B)
+// Architectural Module Palette (harmonized with Obsidian Noir & Warm Alabaster)
+val ModuleBeranda = Color(0xFF181616)
+val ModuleKasir = Color(0xFF14594E)
+val ModuleProduk = Color(0xFF8C4A19)
+val ModuleLaporan = Color(0xFF3B334A)
+val ModuleKas = Color(0xFF1D4F5C)
+val ModulePengaturan = Color(0xFF262222)
 
 // Legacy Module Header Aliases
 val HeaderRed = ModuleBeranda
 val HeaderGreen = ModuleKasir
 val HeaderOrange = ModuleProduk
 val HeaderPurple = ModuleLaporan
-val HeaderBlue = Color(0xFF1D4ED8)
+val HeaderBlue = Color(0xFF181616)
 val HeaderTeal = ModuleKas
 
 // Tabular numerals helper for currency & numbers

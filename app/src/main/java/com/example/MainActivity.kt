@@ -11,6 +11,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -102,8 +103,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -361,11 +364,15 @@ fun MainAppContent(viewModel: PosViewModel) {
                                     Box(
                                         modifier = Modifier
                                             .size(40.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(Color.White.copy(alpha = 0.15f)),
+                                            .clip(RoundedCornerShape(10.dp)),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(Icons.Default.Store, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                                        Image(
+                                            painter = painterResource(id = R.drawable.ic_kaslite_logo),
+                                            contentDescription = "Logo KASLITE",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
                                     }
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column {
@@ -547,7 +554,19 @@ fun MainAppContent(viewModel: PosViewModel) {
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 modifier = Modifier.weight(1f)
                                             ) {
-                                                Icon(Icons.Default.Store, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(28.dp)
+                                                        .clip(RoundedCornerShape(7.dp)),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Image(
+                                                        painter = painterResource(id = R.drawable.ic_kaslite_logo),
+                                                        contentDescription = "Logo KASLITE",
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                }
                                                 Spacer(modifier = Modifier.width(8.dp))
                                                 Text(
                                                     storeDisplayName,
@@ -785,10 +804,12 @@ fun MainAppContent(viewModel: PosViewModel) {
                     },
                     bottomBar = {
                         if (!isTablet) {
-                            NavigationBar(
-                                containerColor = SurfaceWhite,
-                                tonalElevation = 0.dp
-                            ) {
+                            Column {
+                                HorizontalDivider(color = BorderDefault, thickness = 0.8.dp)
+                                NavigationBar(
+                                    containerColor = SurfaceWhite,
+                                    tonalElevation = 0.dp
+                                ) {
                                 NavigationBarItem(
                                     selected = currentScreen == Screen.DASHBOARD,
                                     onClick = { viewModel.navigateTo(Screen.DASHBOARD) },
@@ -866,6 +887,7 @@ fun MainAppContent(viewModel: PosViewModel) {
                                         indicatorColor = AccentBlueSoft
                                     )
                                 )
+                                }
                             }
                         }
                     },

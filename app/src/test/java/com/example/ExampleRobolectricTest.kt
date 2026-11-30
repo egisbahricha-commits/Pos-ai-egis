@@ -1738,6 +1738,28 @@ class ExampleRobolectricTest {
         // Same version should not trigger false update
         val (hasNewerSame, _) = vm.parseReleaseToUpdateInfo(multiAssetRelease, "1.4", 5)
         assertFalse("Same version and code must not prompt update", hasNewerSame)
+
+        // Feature highlights extraction strips boilerplate & markdown
+        val richRelease = org.json.JSONObject(
+            """
+            {
+              "tag_name": "v1.6",
+              "name": "KASLITE POS v1.6 (Kode 8)",
+              "body": "Pembaruan KASLITE POS Versi 1.6 (Kode 8).\n\n### Fitur Baru & Perbaikan:\n- **Promo 1 Tahun**: Kuota pendaftar gratis 1 tahun otomatis di server.\n- Kasir Digital: Tarif admin bertingkat otomatis.\n\nUnduh file **kaslite-pos.apk** pada bagian **Assets**.",
+              "assets": [
+                {
+                  "name": "kaslite-pos.apk",
+                  "browser_download_url": "https://github.com/egisbahricha-commits/Pos-ai-egis/releases/download/v1.6/kaslite-pos.apk"
+                }
+              ]
+            }
+            """.trimIndent()
+        )
+        val (hasRich, richInfo) = vm.parseReleaseToUpdateInfo(richRelease, "1.5.1", 7)
+        assertTrue(hasRich)
+        assertEquals(2, richInfo.featureHighlights.size)
+        assertEquals("Promo 1 Tahun: Kuota pendaftar gratis 1 tahun otomatis di server.", richInfo.featureHighlights[0])
+        assertEquals("Kasir Digital: Tarif admin bertingkat otomatis.", richInfo.featureHighlights[1])
     }
 
     @Test

@@ -167,7 +167,34 @@ jobs:
           TAG_NAME: ${{ steps.app-version.outputs.tag_name }}
         run: |
           RELEASE_TITLE="KASLITE POS ${TAG_NAME} (Kode ${VERSION_CODE})"
-          RELEASE_NOTES="Pembaruan KASLITE POS Versi ${VERSION_NAME} (Kode ${VERSION_CODE}). Unduh file **kaslite-pos.apk** pada bagian **Assets** di bawah ini untuk menginstal atau menimpa versi sebelumnya tanpa menghapus data kasir."
+          FEATURE_NOTES=""
+          if [ -f RELEASE_NOTES.md ]; then
+            FEATURE_NOTES=$(awk -v ver="## ${TAG_NAME}" -v ver_plain="## ${VERSION_NAME}" '
+              $0 == ver || $0 == ver_plain { in_sec=1; next }
+              /^## / && in_sec { exit }
+              in_sec { print }
+            ' RELEASE_NOTES.md | sed '/^[[:space:]]*$/d')
+          fi
+          if [ -z "$FEATURE_NOTES" ]; then
+            PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
+            if [ -n "$PREV_TAG" ]; then
+              FEATURE_NOTES=$(git log "${PREV_TAG}..HEAD" --no-merges --pretty=format:"- %s" | head -n 8 || true)
+            else
+              FEATURE_NOTES=$(git log -n 6 --no-merges --pretty=format:"- %s" || true)
+            fi
+          fi
+          if [ -z "$FEATURE_NOTES" ]; then
+            FEATURE_NOTES="- Peningkatan performa, stabilitas kasir, dan perbaikan sistem KASLITE POS."
+          fi
+
+          cat > /tmp/release_notes.md <<EOF
+          Pembaruan KASLITE POS Versi ${VERSION_NAME} (Kode ${VERSION_CODE}).
+
+          ### Fitur Baru & Perbaikan:
+          ${FEATURE_NOTES}
+
+          Unduh file **kaslite-pos.apk** pada bagian **Assets** di bawah ini untuk menginstal atau menimpa versi sebelumnya tanpa menghapus data kasir.
+          EOF
 
           # Bersihkan & perbarui release alias 'latest-apk' bila sudah ada (tanpa asset lama gerai-una-pos-ai.apk)
           if gh release view latest-apk >/dev/null 2>&1; then
@@ -175,21 +202,21 @@ jobs:
             gh release upload latest-apk kaslite-pos.apk --clobber
             gh release edit latest-apk \
               --title "KASLITE POS (Latest APK - ${TAG_NAME})" \
-              --notes "$RELEASE_NOTES"
+              --notes-file /tmp/release_notes.md
           fi
 
-          # Publikasikan release versi resmi (mis. v1.4) dan tandai sebagai Latest
+          # Publikasikan release versi resmi (mis. v1.5.1) dan tandai sebagai Latest
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release delete-asset "$TAG_NAME" gerai-una-pos-ai.apk -y || true
             gh release upload "$TAG_NAME" kaslite-pos.apk --clobber
             gh release edit "$TAG_NAME" \
               --title "$RELEASE_TITLE" \
-              --notes "$RELEASE_NOTES" \
+              --notes-file /tmp/release_notes.md \
               --latest
           else
             gh release create "$TAG_NAME" kaslite-pos.apk \
               --target "${{ github.sha }}" \
               --title "$RELEASE_TITLE" \
-              --notes "$RELEASE_NOTES" \
+              --notes-file /tmp/release_notes.md \
               --latest
           fi

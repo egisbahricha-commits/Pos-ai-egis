@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Download
@@ -1394,17 +1395,57 @@ fun SettingsScreen(viewModel: PosViewModel) {
                         shape = RoundedCornerShape(10.dp),
                         color = Sapphire50,
                         border = BorderStroke(1.dp, Sapphire200),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("update_feature_highlights_box")
                     ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             Text(
-                                "Catatan Rilis Pembaruan:",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, color = Sapphire800)
+                                text = "Fitur Baru yang Akan Tiba:",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = Sapphire800
+                                )
                             )
-                            Text(
-                                info.releaseNotes,
-                                style = MaterialTheme.typography.bodySmall.copy(color = Slate700, fontSize = 12.sp)
-                            )
+                            val featuresToShow = info.featureHighlights
+                            if (featuresToShow.isNotEmpty()) {
+                                featuresToShow.forEach { feature ->
+                                    Row(
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = null,
+                                            tint = Emerald700,
+                                            modifier = Modifier
+                                                .padding(top = 2.dp)
+                                                .size(14.dp)
+                                        )
+                                        Text(
+                                            text = feature,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                color = Slate800,
+                                                fontSize = 12.sp,
+                                                lineHeight = 17.sp
+                                            ),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    text = info.releaseNotes,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = Slate700,
+                                        fontSize = 12.sp,
+                                        lineHeight = 17.sp
+                                    )
+                                )
+                            }
                         }
                     }
 

@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -57,8 +58,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -184,11 +188,15 @@ fun SemuaMenuScreen(viewModel: PosViewModel) {
                     Box(
                         modifier = Modifier
                             .size(44.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(SurfaceStrong),
+                            .clip(RoundedCornerShape(10.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Default.Dashboard, contentDescription = "Semua Menu", tint = ModulePengaturan, modifier = Modifier.size(24.dp))
+                        Image(
+                            painter = painterResource(id = com.example.R.drawable.ic_kaslite_logo),
+                            contentDescription = "Semua Menu",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
@@ -234,6 +242,11 @@ fun SemuaMenuScreen(viewModel: PosViewModel) {
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                val resolvedItemTint = if (LocalIsDarkTheme.current && item.color.luminance() < 0.08f) {
+                                    Color(0xFFEDE7E7)
+                                } else {
+                                    item.color
+                                }
                                 Box(
                                     modifier = Modifier
                                         .size(38.dp)
@@ -241,7 +254,7 @@ fun SemuaMenuScreen(viewModel: PosViewModel) {
                                         .background(SurfaceStrong),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(item.icon, contentDescription = item.title, tint = item.color, modifier = Modifier.size(20.dp))
+                                    Icon(item.icon, contentDescription = item.title, tint = resolvedItemTint, modifier = Modifier.size(20.dp))
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
