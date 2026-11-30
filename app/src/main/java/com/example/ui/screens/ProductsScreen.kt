@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -76,6 +77,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PriceCheck
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Checkbox
@@ -132,11 +134,19 @@ fun ProductsScreen(viewModel: PosViewModel) {
     val excelImportState by viewModel.excelImportState.collectAsStateWithLifecycle()
     val scannerSettings by viewModel.scannerSettings.collectAsStateWithLifecycle()
 
+    val context = LocalContext.current
     val excelImportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
             viewModel.inspectExcelProductsUri(uri)
+        }
+    }
+    val excelProductsExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportProductsToExcel(uri)
         }
     }
     val excelTemplateLauncher = rememberLauncherForActivityResult(
@@ -159,6 +169,7 @@ fun ProductsScreen(viewModel: PosViewModel) {
     var showTierManagerDialog by remember { mutableStateOf(false) }
     var showSearchScanner by remember { mutableStateOf(false) }
     var showScannerSettingsDialog by remember { mutableStateOf(false) }
+    var showExportExcelDialog by remember { mutableStateOf(false) }
 
     var showAddBundleDialog by remember { mutableStateOf(false) }
     var showAddPromoDialog by remember { mutableStateOf(false) }
@@ -188,6 +199,7 @@ fun ProductsScreen(viewModel: PosViewModel) {
         showTierManagerDialog ||
         showSearchScanner ||
         showScannerSettingsDialog ||
+        showExportExcelDialog ||
         showAddBundleDialog ||
         showAddPromoDialog
 
@@ -313,6 +325,7 @@ fun ProductsScreen(viewModel: PosViewModel) {
                                     excelImportLauncher.launch(
                                         arrayOf(
                                             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                            "application/vnd.ms-excel",
                                             "text/csv",
                                             "text/comma-separated-values",
                                             "*/*"
@@ -320,6 +333,14 @@ fun ProductsScreen(viewModel: PosViewModel) {
                                     )
                                 },
                                 modifier = Modifier.testTag("products_import_excel_chip")
+                            )
+                        }
+                        item {
+                            DesignFilterChip(
+                                label = "Ekspor Excel",
+                                selected = false,
+                                onClick = { showExportExcelDialog = true },
+                                modifier = Modifier.testTag("products_export_excel_chip")
                             )
                         }
                         item {
@@ -941,6 +962,133 @@ fun ProductsScreen(viewModel: PosViewModel) {
         onConfirm = { updateExisting -> viewModel.confirmExcelProductImport(updateExisting) },
         onDismiss = { viewModel.dismissExcelImportPreview() }
     )
+
+    if (showExportExcelDialog) {
+        ExcelProductExportDialog(
+            productCount = products.size,
+            onSaveFile = {
+                showExportExcelDialog = false
+                excelProductsExportLauncher.launch("Produk_KASLITE.xlsx")
+            },
+            onShareFile = {
+                showExportExcelDialog = false
+                viewModel.shareProductsAsExcel { uri ->
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_SUBJECT, "Daftar Barang KASLITE (.xlsx)")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(shareIntent, "Bagikan Excel Barang KASLITE"))
+                }
+            },
+            onDownloadTemplate = {
+                showExportExcelDialog = false
+                excelTemplateLauncher.launch("Template_Produk_KASLITE.xlsx")
+            },
+            onDismiss = { showExportExcelDialog = false }
+        )
+    }
+}
+
+@Composable
+internal fun ExcelProductExportDialog(
+    productCount: Int,
+    onSaveFile: () -> Unit,
+    onShareFile: () -> Unit,
+    onDownloadTemplate: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = SurfaceWhite,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("excel_product_export_dialog")
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Download,
+                        contentDescription = null,
+                        tint = AccentBlue,
+                        modifier = Modifier.size(26.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Ekspor Barang ke Excel (.xlsx)",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                color = Slate900
+                            )
+                        )
+                        Text(
+                            "$productCount barang siap diekspor (termasuk stok, harga modal/jual, barcode & varian)",
+                            style = MaterialTheme.typography.bodySmall.copy(color = Slate500, fontSize = 11.sp)
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Sapphire50,
+                    border = BorderStroke(1.dp, Sapphire200),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "File .xlsx hasil ekspor kompatibel langsung dengan fitur Import Excel jika Anda ingin mengedit harga atau stok secara massal.",
+                        style = MaterialTheme.typography.bodySmall.copy(color = Sapphire800, fontSize = 11.sp),
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+
+                Button(
+                    onClick = onSaveFile,
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentBlue, contentColor = Color.White),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("export_products_save_btn")
+                ) {
+                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Simpan File Excel (.xlsx)", fontWeight = FontWeight.Bold)
+                }
+
+                OutlinedButton(
+                    onClick = onShareFile,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("export_products_share_btn")
+                ) {
+                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Bagikan ke WhatsApp / Drive", fontWeight = FontWeight.Bold)
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onDownloadTemplate) {
+                        Text("Unduh Template Kosong", fontSize = 12.sp)
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text("Tutup", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

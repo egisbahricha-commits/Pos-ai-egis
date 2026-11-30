@@ -136,6 +136,8 @@ fun SettingsScreen(viewModel: PosViewModel) {
     val cashierDevices by viewModel.cashierDevices.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val kasLiteBackupState by viewModel.kasLiteBackupState.collectAsStateWithLifecycle()
+    val excelImportState by viewModel.excelImportState.collectAsStateWithLifecycle()
+    val products by viewModel.products.collectAsStateWithLifecycle()
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip")
@@ -150,6 +152,30 @@ fun SettingsScreen(viewModel: PosViewModel) {
     ) { uri ->
         if (uri != null) {
             viewModel.inspectKasLiteBackupUri(uri)
+        }
+    }
+
+    val excelProductImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.inspectExcelProductsUri(uri)
+        }
+    }
+
+    val excelProductExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportProductsToExcel(uri)
+        }
+    }
+
+    val excelProductTemplateLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportExcelProductTemplate(uri)
         }
     }
 
@@ -405,6 +431,82 @@ fun SettingsScreen(viewModel: PosViewModel) {
                                 restoreBackupLauncher.launch(arrayOf("*/*"))
                             }
                         }
+                    )
+                }
+            }
+        }
+
+        // Section: Import & Ekspor Barang Excel (.xlsx / .csv)
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
+                Icon(Icons.Default.UploadFile, contentDescription = null, tint = AccentBlue, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    "Import & Ekspor Barang Excel (.xlsx)",
+                    style = MaterialTheme.typography.labelMedium.copy(color = AccentBlue, fontWeight = FontWeight.SemiBold)
+                )
+            }
+        }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = SurfaceWhite),
+                border = BorderStroke(1.dp, BorderDefault),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column {
+                    SettingsMenuRow(
+                        icon = Icons.Default.UploadFile,
+                        title = "Import Barang dari Excel (.xlsx / .csv)",
+                        subtitle = excelImportState.lastSummary?.message
+                            ?: "Tambah atau perbarui banyak barang sekaligus dari file Excel/CSV",
+                        badgeText = "Import",
+                        badgeType = BadgeType.INFO,
+                        onClick = {
+                            excelProductImportLauncher.launch(
+                                arrayOf(
+                                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                    "application/vnd.ms-excel",
+                                    "text/csv",
+                                    "text/comma-separated-values",
+                                    "*/*"
+                                )
+                            )
+                        }
+                    )
+                    HorizontalDivider(color = BorderDefault)
+                    SettingsMenuRow(
+                        icon = Icons.Default.Download,
+                        title = "Ekspor Barang ke Excel (.xlsx)",
+                        subtitle = "${products.size} barang • Simpan daftar katalog, harga, stok & barcode ke file .xlsx",
+                        badgeText = "Ekspor",
+                        badgeType = BadgeType.SUCCESS,
+                        onClick = { excelProductExportLauncher.launch("Produk_KASLITE.xlsx") }
+                    )
+                    HorizontalDivider(color = BorderDefault)
+                    SettingsMenuRow(
+                        icon = Icons.Default.Share,
+                        title = "Bagikan Excel Barang (.xlsx)",
+                        subtitle = "Kirim file Excel daftar barang ke WhatsApp, Drive, atau komputer",
+                        onClick = {
+                            viewModel.shareProductsAsExcel { uri ->
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    putExtra(Intent.EXTRA_SUBJECT, "Daftar Barang KASLITE (.xlsx)")
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(shareIntent, "Bagikan Excel Barang KASLITE"))
+                            }
+                        }
+                    )
+                    HorizontalDivider(color = BorderDefault)
+                    SettingsMenuRow(
+                        icon = Icons.Default.Download,
+                        title = "Unduh Template Barang Excel (.xlsx)",
+                        subtitle = "Buat file contoh format kolom untuk pengisian data barang baru",
+                        onClick = { excelProductTemplateLauncher.launch("Template_Produk_KASLITE.xlsx") }
                     )
                 }
             }
@@ -832,6 +934,12 @@ fun SettingsScreen(viewModel: PosViewModel) {
             onDismiss = { showPinDialog = false }
         )
     }
+
+    ExcelProductImportHost(
+        excelImportState = excelImportState,
+        onConfirm = { updateExisting -> viewModel.confirmExcelProductImport(updateExisting) },
+        onDismiss = { viewModel.dismissExcelImportPreview() }
+    )
 
     if (showResetPinDialog) {
         PinPadDialog(

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -68,6 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -111,11 +113,19 @@ fun ManualProductManagementScreen(viewModel: PosViewModel) {
     val excelImportState by viewModel.excelImportState.collectAsStateWithLifecycle()
     val scannerSettings by viewModel.scannerSettings.collectAsStateWithLifecycle()
 
+    val context = LocalContext.current
     val excelImportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
             viewModel.inspectExcelProductsUri(uri)
+        }
+    }
+    val excelProductsExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportProductsToExcel(uri)
         }
     }
     val excelTemplateLauncher = rememberLauncherForActivityResult(
@@ -133,6 +143,7 @@ fun ManualProductManagementScreen(viewModel: PosViewModel) {
     var showFormDialog by remember { mutableStateOf(false) }
     var showSearchScanner by remember { mutableStateOf(false) }
     var showScannerSettingsDialog by remember { mutableStateOf(false) }
+    var showExportExcelDialog by remember { mutableStateOf(false) }
     var productToDelete by remember { mutableStateOf<ProductEntity?>(null) }
 
     // Keep selectedProduct synced with live Room updates (or clear if deleted)
@@ -174,7 +185,7 @@ fun ManualProductManagementScreen(viewModel: PosViewModel) {
         }
     }
 
-    val anyDialogOpen = showFormDialog || showSearchScanner || showScannerSettingsDialog || productToDelete != null
+    val anyDialogOpen = showFormDialog || showSearchScanner || showScannerSettingsDialog || showExportExcelDialog || productToDelete != null
     val hardwareModifier = hardwareBarcodeCaptureModifier(
         enabled = scannerSettings.autoCaptureHardwareInput && !isSearchFocused && !anyDialogOpen,
         scannerSettings = scannerSettings,
@@ -238,12 +249,14 @@ fun ManualProductManagementScreen(viewModel: PosViewModel) {
                             excelImportLauncher.launch(
                                 arrayOf(
                                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                    "application/vnd.ms-excel",
                                     "text/csv",
                                     "text/comma-separated-values",
                                     "*/*"
                                 )
                             )
                         },
+                        onExportExcelClick = { showExportExcelDialog = true },
                         onDownloadTemplateClick = {
                             excelTemplateLauncher.launch("Template_Produk_KASLITE.xlsx")
                         },
@@ -320,12 +333,14 @@ fun ManualProductManagementScreen(viewModel: PosViewModel) {
                         excelImportLauncher.launch(
                             arrayOf(
                                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                "application/vnd.ms-excel",
                                 "text/csv",
                                 "text/comma-separated-values",
                                 "*/*"
                             )
                         )
                     },
+                    onExportExcelClick = { showExportExcelDialog = true },
                     onDownloadTemplateClick = {
                         excelTemplateLauncher.launch("Template_Produk_KASLITE.xlsx")
                     },
@@ -432,6 +447,33 @@ fun ManualProductManagementScreen(viewModel: PosViewModel) {
         onConfirm = { updateExisting -> viewModel.confirmExcelProductImport(updateExisting) },
         onDismiss = { viewModel.dismissExcelImportPreview() }
     )
+
+    if (showExportExcelDialog) {
+        ExcelProductExportDialog(
+            productCount = products.size,
+            onSaveFile = {
+                showExportExcelDialog = false
+                excelProductsExportLauncher.launch("Produk_KASLITE.xlsx")
+            },
+            onShareFile = {
+                showExportExcelDialog = false
+                viewModel.shareProductsAsExcel { uri ->
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_SUBJECT, "Daftar Barang KASLITE (.xlsx)")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(shareIntent, "Bagikan Excel Barang KASLITE"))
+                }
+            },
+            onDownloadTemplate = {
+                showExportExcelDialog = false
+                excelTemplateLauncher.launch("Template_Produk_KASLITE.xlsx")
+            },
+            onDismiss = { showExportExcelDialog = false }
+        )
+    }
 }
 
 @Composable
@@ -460,6 +502,7 @@ private fun ManualCatalogPane(
     onOpenBarcodeCart: () -> Unit,
     onNewProductClick: () -> Unit,
     onImportExcelClick: () -> Unit,
+    onExportExcelClick: () -> Unit,
     onDownloadTemplateClick: () -> Unit,
     onSelectProductForEdit: (ProductEntity) -> Unit,
     onStepStock: (ProductEntity, Double) -> Unit,
@@ -619,6 +662,14 @@ private fun ManualCatalogPane(
                         selected = false,
                         onClick = onImportExcelClick,
                         modifier = Modifier.testTag("manual_import_excel_chip")
+                    )
+                }
+                item {
+                    DesignFilterChip(
+                        label = "Ekspor Excel",
+                        selected = false,
+                        onClick = onExportExcelClick,
+                        modifier = Modifier.testTag("manual_export_excel_chip")
                     )
                 }
                 item {

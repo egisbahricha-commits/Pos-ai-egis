@@ -1,5 +1,11 @@
 # Catatan Rilis & Fitur Baru KASLITE POS
 
+## v1.6.3
+- Ekspor Barang ke Excel (.xlsx): Ekspor seluruh daftar barang (nama, barcode, kategori, satuan, harga modal, harga jual, stok, stok minimal, tipe, merek & varian) untuk disimpan atau dibagikan ke WhatsApp/Drive.
+- Penyempurnaan Import Barang Excel (.xlsx / .csv): Pembacaan barcode angka/notasi ilmiah Excel lebih akurat, dukungan format harga Rp, serta kompatibel penuh untuk edit massal lalu import kembali.
+- Login Sekali Saja (Tetap Login Otomatis): Sesi login tersimpan permanen walau aplikasi ditutup atau diperbarui ke versi baru, hingga pengguna keluar (logout) secara manual.
+- Tautan Website Resmi KASLITE: Akses langsung website resmi aplikasi di https://kaslite-smart-pos.ai.studio/ dari halaman masuk, menu samping, dan pengaturan.
+
 ## v1.6.2
 - Login Sekali Saja (Tetap Login Otomatis): Sesi login tersimpan permanen walau aplikasi ditutup atau diperbarui ke versi baru, hingga pengguna keluar (logout) secara manual.
 - Tautan Website Resmi KASLITE: Akses langsung website resmi aplikasi di https://kaslite-smart-pos.ai.studio/ dari halaman masuk, menu samping, dan pengaturan.

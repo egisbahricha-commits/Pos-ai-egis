@@ -2000,4 +2000,120 @@ class ExampleRobolectricTest {
         assertFalse(vmSuperAdminRestart.authUiState.value.hasEnteredApp)
         assertNull(store.getPersistentLoginSession())
     }
+
+    @Test
+    fun `test Excel product export and re-import round-trip plus scientific barcode and Rp parsing`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val sourceDb = Room.inMemoryDatabaseBuilder(context, GeraiUnaDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val targetDb = Room.inMemoryDatabaseBuilder(context, GeraiUnaDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val physicalId = sourceDb.productDao().insertProduct(
+                ProductEntity(
+                    name = "Gula Pasir Curah",
+                    barcode = "8991002100099",
+                    category = "Sembako",
+                    baseUnit = "kg",
+                    purchasePrice = 14500.0,
+                    sellingPrice = 17500.0,
+                    stock = 12.5,
+                    minStock = 3.0,
+                    brand = "Gulaku",
+                    allowDecimalQty = true,
+                    productType = "FISIK",
+                    isActive = true
+                )
+            )
+            sourceDb.productDao().insertProduct(
+                ProductEntity(
+                    name = "Transfer Bank BRI",
+                    barcode = "DIG-BRI-01",
+                    category = "Layanan Digital",
+                    baseUnit = "transaksi",
+                    purchasePrice = 0.0,
+                    sellingPrice = 5000.0,
+                    stock = 0.0,
+                    minStock = 0.0,
+                    brand = "BRI",
+                    allowDecimalQty = false,
+                    productType = "DIGITAL",
+                    hasNoStock = true,
+                    isActive = true
+                )
+            )
+            sourceDb.extendedPosDao().insertVariant(
+                ProductVariantEntity(
+                    productId = physicalId,
+                    name = "Kemasan 500g",
+                    barcode = "8991002100100",
+                    purchasePrice = 7500.0,
+                    sellingPrice = 9500.0,
+                    stock = 20.0,
+                    isActive = true
+                )
+            )
+
+            // 1. Export full product catalog (.xlsx)
+            val (exportedCount, xlsxBytes) = com.example.data.excel.ExcelProductReportManager.generateProductsXlsxBytes(sourceDb)
+            assertEquals(2, exportedCount)
+            assertTrue(xlsxBytes.isNotEmpty())
+
+            // 2. Parse exported .xlsx back and verify columns + rows
+            val tableRows = com.example.data.excel.ExcelProductReportManager.parseFirstXlsxSheet(
+                java.io.ByteArrayInputStream(xlsxBytes)
+            )
+            val inspect = com.example.data.excel.ExcelProductReportManager.parseProductTableRows(
+                fileName = "Produk_KASLITE.xlsx",
+                formatLabel = "XLSX",
+                tableRows = tableRows
+            )
+            assertEquals(2, inspect.rows.size)
+
+            // 3. Import into fresh targetDb and verify round-trip fields
+            val summary = com.example.data.excel.ExcelProductReportManager.importProductsToRoom(
+                db = targetDb,
+                inspect = inspect,
+                updateExistingByBarcodeOrName = true
+            )
+            assertEquals(2, summary.insertedCount)
+            val importedProducts = targetDb.productDao().getAllProductsList()
+            assertEquals(2, importedProducts.size)
+
+            val gula = importedProducts.first { it.barcode == "8991002100099" }
+            assertEquals("Gula Pasir Curah", gula.name)
+            assertEquals("Sembako", gula.category)
+            assertEquals("kg", gula.baseUnit)
+            assertEquals(14500.0, gula.purchasePrice, 0.01)
+            assertEquals(17500.0, gula.sellingPrice, 0.01)
+            assertEquals(12.5, gula.stock, 0.01)
+            assertEquals(3.0, gula.minStock, 0.01)
+            assertEquals("Gulaku", gula.brand)
+            assertTrue(gula.allowDecimalQty)
+
+            val bri = importedProducts.first { it.barcode == "DIG-BRI-01" }
+            assertEquals("DIGITAL", bri.productType)
+            assertTrue(bri.hasNoStock)
+
+            // 4. Verify Excel numeric/scientific-notation barcode normalization & Rp number parsing
+            assertEquals(
+                "8991002100011",
+                com.example.data.excel.ExcelProductReportManager.normalizeBarcodeCellValue("8991002100011.0")
+            )
+            assertEquals(
+                "8991002100011",
+                com.example.data.excel.ExcelProductReportManager.normalizeBarcodeCellValue("8.991002100011E12")
+            )
+            assertEquals(
+                15000.0,
+                com.example.data.excel.ExcelProductReportManager.parseFlexibleNumber("Rp 15.000"),
+                0.01
+            )
+        } finally {
+            sourceDb.close()
+            targetDb.close()
+        }
+    }
 }

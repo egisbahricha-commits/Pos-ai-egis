@@ -39,7 +39,8 @@ data class ExcelProductRowDraft(
     val stock: Double,
     val minStock: Double,
     val productType: String,
-    val brand: String
+    val brand: String,
+    val allowDecimalQty: Boolean = false
 )
 
 data class ExcelProductInspectResult(
@@ -136,7 +137,7 @@ object ExcelProductReportManager {
             val row = nonEmptyRows[i]
             val excelRowNum = i + 1
             val rawName = cellAt(row, colMap.nameIdx).trim()
-            val rawBarcode = cellAt(row, colMap.barcodeIdx).trim()
+            val rawBarcode = normalizeBarcodeCellValue(cellAt(row, colMap.barcodeIdx))
             if (rawName.isBlank()) {
                 if (rawBarcode.isNotBlank()) {
                     skipped.add("Baris $excelRowNum: nama produk kosong (barcode $rawBarcode)")
@@ -159,6 +160,12 @@ object ExcelProductReportManager {
                 "FISIK"
             }
             val brand = cellAt(row, colMap.brandIdx).trim()
+            val rawDecimal = cellAt(row, colMap.decimalIdx).trim().lowercase(Locale.US)
+            val allowDecimalQty = when {
+                rawDecimal in setOf("ya", "yes", "true", "1", "y") -> true
+                rawDecimal in setOf("tidak", "no", "false", "0", "n") -> false
+                else -> (stock % 1.0 != 0.0) || (minStock % 1.0 != 0.0)
+            }
 
             drafts.add(
                 ExcelProductRowDraft(
@@ -172,7 +179,8 @@ object ExcelProductReportManager {
                     stock = stock,
                     minStock = minStock,
                     productType = productType,
-                    brand = brand
+                    brand = brand,
+                    allowDecimalQty = allowDecimalQty
                 )
             )
         }
@@ -241,6 +249,7 @@ object ExcelProductReportManager {
                             minStock = draft.minStock,
                             productType = draft.productType,
                             brand = draft.brand.ifBlank { matched.brand },
+                            allowDecimalQty = draft.allowDecimalQty || matched.allowDecimalQty,
                             isActive = true
                         )
                         productDao.updateProduct(updatedEntity)
@@ -279,6 +288,7 @@ object ExcelProductReportManager {
                         stock = draft.stock,
                         minStock = draft.minStock,
                         brand = draft.brand,
+                        allowDecimalQty = draft.allowDecimalQty,
                         isActive = true,
                         productType = draft.productType,
                         hasNoStock = draft.productType == "DIGITAL",
@@ -344,7 +354,8 @@ object ExcelProductReportManager {
                     cellStr("Stok", style = 1),
                     cellStr("Stok Minimal", style = 1),
                     cellStr("Tipe (FISIK/DIGITAL)", style = 1),
-                    cellStr("Merek", style = 1)
+                    cellStr("Merek", style = 1),
+                    cellStr("Boleh Desimal (YA/TIDAK)", style = 1)
                 ),
                 listOf(
                     cellStr("Beras Ramos 5kg"),
@@ -356,7 +367,8 @@ object ExcelProductReportManager {
                     cellNum(25.0),
                     cellNum(5.0),
                     cellStr("FISIK"),
-                    cellStr("Cap Bunga")
+                    cellStr("Cap Bunga"),
+                    cellStr("TIDAK")
                 ),
                 listOf(
                     cellStr("Kopi Susu Kaleng 240ml"),
@@ -368,11 +380,124 @@ object ExcelProductReportManager {
                     cellNum(48.0),
                     cellNum(10.0),
                     cellStr("FISIK"),
-                    cellStr("KopiKu")
+                    cellStr("KopiKu"),
+                    cellStr("TIDAK")
                 )
             )
         )
         return buildXlsxWorkbook(listOf(sheet))
+    }
+
+    // =========================================================================
+    // 1B. PRODUCT CATALOG EXPORT (.xlsx - ROUND-TRIP IMPORTABLE)
+    // =========================================================================
+
+    suspend fun generateProductsXlsxBytes(db: GeraiUnaDatabase): Pair<Int, ByteArray> =
+        withContext(Dispatchers.IO) {
+            val products = db.productDao().getAllProductsList()
+                .sortedWith(compareBy({ it.category.lowercase(Locale.US) }, { it.name.lowercase(Locale.US) }))
+            val variants = db.extendedPosDao().getAllVariants().first()
+            val productById = products.associateBy { it.id }
+
+            val productRows = mutableListOf<List<XlsxCell>>()
+            productRows.add(
+                listOf(
+                    cellStr("Nama Produk", style = 1),
+                    cellStr("Barcode / SKU", style = 1),
+                    cellStr("Kategori", style = 1),
+                    cellStr("Satuan", style = 1),
+                    cellStr("Harga Modal", style = 1),
+                    cellStr("Harga Jual", style = 1),
+                    cellStr("Stok", style = 1),
+                    cellStr("Stok Minimal", style = 1),
+                    cellStr("Tipe (FISIK/DIGITAL)", style = 1),
+                    cellStr("Merek", style = 1),
+                    cellStr("Boleh Desimal (YA/TIDAK)", style = 1)
+                )
+            )
+            products.forEach { p ->
+                productRows.add(
+                    listOf(
+                        cellStr(p.name),
+                        cellStr(p.barcode),
+                        cellStr(p.category),
+                        cellStr(p.baseUnit),
+                        cellNum(p.purchasePrice),
+                        cellNum(p.sellingPrice),
+                        cellNum(p.stock),
+                        cellNum(p.minStock),
+                        cellStr(p.productType.ifBlank { "FISIK" }),
+                        cellStr(p.brand),
+                        cellStr(if (p.allowDecimalQty) "YA" else "TIDAK")
+                    )
+                )
+            }
+
+            val sheets = mutableListOf(XlsxSheetSpec("Data_Produk", productRows))
+            if (variants.isNotEmpty()) {
+                val variantRows = mutableListOf<List<XlsxCell>>()
+                variantRows.add(
+                    listOf(
+                        cellStr("Produk Induk", style = 1),
+                        cellStr("Nama Varian", style = 1),
+                        cellStr("Barcode Varian", style = 1),
+                        cellStr("Harga Modal", style = 1),
+                        cellStr("Harga Jual", style = 1),
+                        cellStr("Stok Varian", style = 1),
+                        cellStr("Status Aktif", style = 1)
+                    )
+                )
+                variants.forEach { v ->
+                    val parentName = productById[v.productId]?.name ?: "Produk #${v.productId}"
+                    variantRows.add(
+                        listOf(
+                            cellStr(parentName),
+                            cellStr(v.name),
+                            cellStr(v.barcode),
+                            cellNum(v.purchasePrice),
+                            cellNum(v.sellingPrice),
+                            cellNum(v.stock),
+                            cellStr(if (v.isActive) "AKTIF" else "NONAKTIF")
+                        )
+                    )
+                }
+                sheets.add(XlsxSheetSpec("Varian_Produk", variantRows))
+            }
+
+            products.size to buildXlsxWorkbook(sheets)
+        }
+
+    suspend fun exportProductsXlsxToUri(
+        context: Context,
+        db: GeraiUnaDatabase,
+        targetUri: Uri
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (count, bytes) = generateProductsXlsxBytes(db)
+            context.contentResolver.openOutputStream(targetUri)?.use { out ->
+                out.write(bytes)
+            } ?: throw IllegalStateException("Tidak dapat membuka lokasi tujuan file Excel.")
+            count
+        }
+    }
+
+    suspend fun createShareableProductsXlsxUri(
+        context: Context,
+        db: GeraiUnaDatabase,
+        storeName: String
+    ): Result<Pair<Int, Uri>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (count, bytes) = generateProductsXlsxBytes(db)
+            val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+            val safeStore = storeName.ifBlank { "Toko" }
+                .replace(Regex("[^A-Za-z0-9_-]"), "_")
+                .take(24)
+            val stamp = fileTimestampFormatter.format(Date())
+            val outFile = File(exportsDir, "Produk_KASLITE_${safeStore}_$stamp.xlsx")
+            outFile.writeBytes(bytes)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+            count to uri
+        }
     }
 
     // =========================================================================
@@ -722,7 +847,10 @@ object ExcelProductReportManager {
         val sheetBytes = entries["xl/worksheets/sheet1.xml"]
             ?: entries.entries
                 .filter { it.key.startsWith("xl/worksheets/sheet") && it.key.endsWith(".xml") }
-                .minByOrNull { it.key }
+                .minByOrNull { entry ->
+                    Regex("sheet(\\d+)\\.xml").find(entry.key)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                        ?: Int.MAX_VALUE
+                }
                 ?.value
             ?: throw IllegalStateException("File Excel (.xlsx) tidak memiliki worksheet yang valid.")
 
@@ -804,7 +932,9 @@ object ExcelProductReportManager {
                         }
                         "t" -> {
                             inT = true
-                            textBuf.clear()
+                            if (cellType != "inlineStr") {
+                                textBuf.clear()
+                            }
                         }
                     }
                 }
@@ -874,7 +1004,8 @@ object ExcelProductReportManager {
         val stockIdx: Int = -1,
         val minStockIdx: Int = -1,
         val typeIdx: Int = -1,
-        val brandIdx: Int = -1
+        val brandIdx: Int = -1,
+        val decimalIdx: Int = -1
     )
 
     private fun mapProductColumns(headers: List<String>): ProductColMap {
@@ -888,6 +1019,7 @@ object ExcelProductReportManager {
         var minStockIdx = -1
         var typeIdx = -1
         var brandIdx = -1
+        var decimalIdx = -1
 
         headers.forEachIndexed { idx, h ->
             val norm = normalizeHeader(h)
@@ -912,6 +1044,8 @@ object ExcelProductReportManager {
                     typeIdx = idx
                 brandIdx == -1 && (norm.contains("merek") || norm.contains("merk") || norm.contains("brand")) ->
                     brandIdx = idx
+                decimalIdx == -1 && (norm.contains("desimal") || norm.contains("decimal")) ->
+                    decimalIdx = idx
             }
         }
         return ProductColMap(
@@ -924,7 +1058,8 @@ object ExcelProductReportManager {
             stockIdx = stockIdx,
             minStockIdx = minStockIdx,
             typeIdx = typeIdx,
-            brandIdx = brandIdx
+            brandIdx = brandIdx,
+            decimalIdx = decimalIdx
         )
     }
 
@@ -934,18 +1069,40 @@ object ExcelProductReportManager {
     private fun cellAt(row: List<String>, index: Int): String =
         if (index in row.indices) row[index] else ""
 
+    internal fun normalizeBarcodeCellValue(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isBlank()) return ""
+        // Handle Excel numeric/scientific-notation barcodes such as "8991002100011.0" or "8.991002100011E12"
+        val numericPattern = Regex("^-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$")
+        if (numericPattern.matches(trimmed) && (trimmed.contains('.') || trimmed.contains('e', ignoreCase = true))) {
+            val bd = runCatching { java.math.BigDecimal(trimmed).stripTrailingZeros() }.getOrNull()
+            if (bd != null && bd.scale() <= 0) {
+                return bd.toPlainString()
+            }
+        }
+        return trimmed
+    }
+
     internal fun parseFlexibleNumber(raw: String): Double {
         val trimmed = raw.trim()
         if (trimmed.isBlank()) return 0.0
+        val hasCurrencyPrefix = trimmed.contains("rp", ignoreCase = true) || trimmed.contains("idr", ignoreCase = true)
         val cleaned = trimmed
             .replace("Rp", "", ignoreCase = true)
             .replace("IDR", "", ignoreCase = true)
             .replace(" ", "")
+
+        val dotCount = cleaned.count { it == '.' }
+        val commaCount = cleaned.count { it == ',' }
+        if (hasCurrencyPrefix && dotCount == 1 && commaCount == 0) {
+            val after = cleaned.substringAfter('.')
+            if (after.length == 3 && cleaned.substringBefore('.').all { it.isDigit() || it == '-' }) {
+                cleaned.replace(".", "").toDoubleOrNull()?.let { return it }
+            }
+        }
         cleaned.toDoubleOrNull()?.let { return it }
 
         // Handle Indonesian formatted thousands e.g. "12.500" or "1.250.000,50"
-        val dotCount = cleaned.count { it == '.' }
-        val commaCount = cleaned.count { it == ',' }
         val normalized = when {
             commaCount == 1 && dotCount >= 1 -> cleaned.replace(".", "").replace(",", ".")
             commaCount == 1 && dotCount == 0 -> {
@@ -954,13 +1111,7 @@ object ExcelProductReportManager {
                 else cleaned.replace(',', '.')
             }
             dotCount > 1 -> cleaned.replace(".", "")
-            dotCount == 1 -> {
-                val after = cleaned.substringAfter('.')
-                if (after.length == 3 && cleaned.substringBefore('.').all { it.isDigit() || it == '-' }) {
-                    // Could be 15000 written as 15.000 or 1.500 -> prefer standard double if decimal, wait: Excel XML raw numbers have dot decimals
-                    cleaned
-                } else cleaned
-            }
+            dotCount == 1 -> cleaned
             else -> cleaned
         }
         return normalized.toDoubleOrNull() ?: 0.0

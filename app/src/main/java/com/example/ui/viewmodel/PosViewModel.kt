@@ -3600,6 +3600,42 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun exportProductsToExcel(targetUri: Uri) {
+        viewModelScope.launch {
+            val res = ExcelProductReportManager.exportProductsXlsxToUri(
+                context = getApplication(),
+                db = database,
+                targetUri = targetUri
+            )
+            res.onSuccess { count ->
+                _userMessage.value = if (count > 0) {
+                    "Berhasil mengekspor $count barang ke Excel (.xlsx)!"
+                } else {
+                    "File Excel (.xlsx) dibuat (katalog barang masih kosong)."
+                }
+            }.onFailure { err ->
+                _userMessage.value = "Gagal ekspor barang ke Excel: ${err.localizedMessage}"
+            }
+        }
+    }
+
+    fun shareProductsAsExcel(onUriReady: (Uri) -> Unit) {
+        viewModelScope.launch {
+            val currentStoreName = storeProfile.value?.name?.ifBlank { "KASLITE" } ?: "KASLITE"
+            val res = ExcelProductReportManager.createShareableProductsXlsxUri(
+                context = getApplication(),
+                db = database,
+                storeName = currentStoreName
+            )
+            res.onSuccess { (count, uri) ->
+                _userMessage.value = "Siap membagikan $count barang dalam file Excel (.xlsx)"
+                onUriReady(uri)
+            }.onFailure { err ->
+                _userMessage.value = "Gagal menyiapkan file Excel barang: ${err.localizedMessage}"
+            }
+        }
+    }
+
     fun exportReportsToExcel(targetUri: Uri) {
         viewModelScope.launch {
             val currentStoreName = storeProfile.value?.name?.ifBlank { "KASLITE" } ?: "KASLITE"
