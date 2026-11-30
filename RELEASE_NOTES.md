@@ -1,5 +1,10 @@
 # Catatan Rilis & Fitur Baru KASLITE POS
 
+## v1.6.0
+- Logo Resmi KASLITE Baru: Ikon aplikasi peluncur (adaptif, bundar, dan ikon bertema) serta lencana logo di bilah atas, menu samping, dan halaman masuk kini memakai logo KL terbaru.
+- Penyegaran Tampilan UI Selaras Logo: Palet warna krem porselen hangat dan hitam obsidian dengan tipografi modern Space Grotesk & Plus Jakarta Sans di mode terang maupun gelap, tanpa mengurangi fitur yang sudah ada.
+- Rincian Fitur Baru Saat Cek Update: Menu cek pembaruan aplikasi otomatis menampilkan daftar fitur baru yang akan tiba sebelum mengunduh APK.
+
 ## v1.5.1
 - Kasir & Produk Digital: Tambah belanja digital di kasir otomatis menghitung nominal transfer dan tarif admin bertingkat sesuai saldo kas/bank, serta form tambah produk digital terpisah penuh dari produk fisik.
 - Paket Lisensi Fleksibel & Perpanjangan: Admin Pusat dapat menerbitkan dan memperpanjang lisensi pelanggan dalam pilihan 1 Bulan (30 hari), 1 Tahun (365 hari), atau Selamanya tanpa menghapus sisa masa aktif.
