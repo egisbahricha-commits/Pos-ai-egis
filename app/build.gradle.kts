@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.geraiunapos.egisba"
     minSdk = 24
     targetSdk = 36
-    versionCode = 12
-    versionName = "1.6.4"
+    versionCode = 13
+    versionName = "1.6.5"
 
     manifestPlaceholders["ADMOB_APP_ID"] = "ca-app-pub-3940256099942544~3347511713"
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

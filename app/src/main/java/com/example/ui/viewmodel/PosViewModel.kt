@@ -11,6 +11,10 @@ import com.example.BuildConfig
 import com.example.ai.AIIntent
 import com.example.ai.AIParseResult
 import com.example.ai.GeraiUnaAIEngine
+import com.example.data.backup.KasGoBackupAnalytics
+import com.example.data.backup.KasGoBackupInspection
+import com.example.data.backup.KasGoBackupReader
+import com.example.data.backup.KasGoBackupUiState
 import com.example.data.backup.KasLiteBackupInspectResult
 import com.example.data.backup.KasLiteBackupManager
 import com.example.data.backup.KasLiteRestoreSummary
@@ -19,6 +23,7 @@ import com.example.data.entity.*
 import com.example.data.excel.ExcelProductImportSummary
 import com.example.data.excel.ExcelProductInspectResult
 import com.example.data.excel.ExcelProductReportManager
+import com.example.data.pricing.ProfitLossPeriod
 import com.example.data.pricing.TierPricingResolver
 import com.example.data.repository.CartItem
 import com.example.data.repository.PosRepository
@@ -1752,6 +1757,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
             _activeUserId.value = 0L
             _activeRole.value = ""
             _activeUserName.value = ""
+            _kasGoBackupState.value = KasGoBackupUiState()
             _currentScreen.value = Screen.DASHBOARD
             _authUiState.update {
                 it.copy(
@@ -3761,6 +3767,125 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
         _kasLiteBackupState.update {
             it.copy(isInspecting = false, isRestoring = false, inspectResult = null, errorMessage = null)
         }
+    }
+
+    // --- Backup Reader KasGo (KHUSUS SUPER ADMIN) ---
+    private val _kasGoBackupState = MutableStateFlow(KasGoBackupUiState())
+    val kasGoBackupState: StateFlow<KasGoBackupUiState> = _kasGoBackupState.asStateFlow()
+
+    private fun isAuthorizedSuperAdminForKasGo(): Boolean {
+        val sessionEmail = firebaseSessionStore.getSupabaseEmail()
+        return _authUiState.value.isSuperAdmin &&
+            _authUiState.value.userEmail.equals(SUPER_ADMIN_EMAIL, ignoreCase = true) &&
+            firebaseSessionStore.hasSupabaseSession() &&
+            sessionEmail.equals(SUPER_ADMIN_EMAIL, ignoreCase = true)
+    }
+
+    fun inspectKasGoBackupUri(uri: Uri) {
+        if (!isAuthorizedSuperAdminForKasGo()) {
+            val deniedMsg = "Akses ditolak. Fitur pembaca backup KasGo hanya aktif untuk Super Admin ($SUPER_ADMIN_EMAIL)."
+            _kasGoBackupState.value = KasGoBackupUiState(errorMessage = deniedMsg)
+            _userMessage.value = deniedMsg
+            return
+        }
+        viewModelScope.launch {
+            _kasGoBackupState.update {
+                it.copy(isReading = true, errorMessage = null, statusMessage = null)
+            }
+            try {
+                val inspection = KasGoBackupReader.inspectUri(getApplication(), uri)
+                val initialPeriod = _kasGoBackupState.value.selectedPeriod
+                val periodSummary = withContext(Dispatchers.Default) {
+                    KasGoBackupAnalytics.calculatePeriodProfitLoss(inspection, initialPeriod, 0)
+                }
+                _kasGoBackupState.value = KasGoBackupUiState(
+                    isReading = false,
+                    inspection = inspection,
+                    selectedPeriod = initialPeriod,
+                    periodOffset = 0,
+                    periodProfitLoss = periodSummary,
+                    statusMessage = "Berhasil membaca ${inspection.totalRecords} rekaman dari ${inspection.fileName}"
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _kasGoBackupState.update {
+                    it.copy(
+                        isReading = false,
+                        errorMessage = e.localizedMessage ?: "Gagal membaca file backup KasGo."
+                    )
+                }
+            }
+        }
+    }
+
+    fun setKasGoProfitLossPeriod(period: ProfitLossPeriod) {
+        if (!isAuthorizedSuperAdminForKasGo()) return
+        val current = _kasGoBackupState.value.inspection ?: return
+        viewModelScope.launch(Dispatchers.Default) {
+            val summary = KasGoBackupAnalytics.calculatePeriodProfitLoss(current, period, 0)
+            _kasGoBackupState.update {
+                it.copy(selectedPeriod = period, periodOffset = 0, periodProfitLoss = summary)
+            }
+        }
+    }
+
+    fun shiftKasGoProfitLossOffset(delta: Int) {
+        if (!isAuthorizedSuperAdminForKasGo()) return
+        val state = _kasGoBackupState.value
+        val current = state.inspection ?: return
+        val nextOffset = (state.periodOffset + delta).coerceAtMost(0)
+        viewModelScope.launch(Dispatchers.Default) {
+            val summary = KasGoBackupAnalytics.calculatePeriodProfitLoss(current, state.selectedPeriod, nextOffset)
+            _kasGoBackupState.update {
+                it.copy(periodOffset = nextOffset, periodProfitLoss = summary)
+            }
+        }
+    }
+
+    fun importKasGoBackupToLocal(
+        replaceExisting: Boolean,
+        onComplete: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        if (!isAuthorizedSuperAdminForKasGo()) {
+            val deniedMsg = "Akses ditolak. Fitur impor backup KasGo hanya aktif untuk Super Admin ($SUPER_ADMIN_EMAIL)."
+            _kasGoBackupState.update { it.copy(errorMessage = deniedMsg) }
+            onComplete(false, deniedMsg)
+            return
+        }
+        val current = _kasGoBackupState.value.inspection ?: run {
+            onComplete(false, "Pilih dan baca file backup KasGo terlebih dahulu.")
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _kasGoBackupState.update { it.copy(isImporting = true, errorMessage = null, statusMessage = null) }
+            try {
+                val count = KasGoBackupAnalytics.importInspectionToLocalDatabase(
+                    db = database,
+                    inspection = current,
+                    replaceExisting = replaceExisting
+                )
+                val modeLabel = if (replaceExisting) "Ganti Penuh" else "Gabung Data"
+                val msg = "Impor KasGo ($modeLabel) selesai: $count rekaman berhasil masuk ke KASLITE."
+                withContext(Dispatchers.Main) {
+                    _kasGoBackupState.update { it.copy(isImporting = false, statusMessage = msg) }
+                    _userMessage.value = msg
+                    onComplete(true, msg)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val err = "Gagal mengimpor data KasGo: ${e.localizedMessage ?: e.message}"
+                withContext(Dispatchers.Main) {
+                    _kasGoBackupState.update { it.copy(isImporting = false, errorMessage = err) }
+                    onComplete(false, err)
+                }
+            }
+        }
+    }
+
+    fun clearKasGoBackupInspection() {
+        _kasGoBackupState.value = KasGoBackupUiState()
     }
 
     // --- Donasi Pengembang & Laporan Bug ---

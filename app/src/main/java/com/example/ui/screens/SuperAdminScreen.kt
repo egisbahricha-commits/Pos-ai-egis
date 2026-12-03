@@ -287,9 +287,23 @@ fun SuperAdminScreen(viewModel: PosViewModel, onBack: () -> Unit) {
                                 onClick = { activeSectionTab = "BANK" }
                             )
                         }
+                        item {
+                            DesignFilterChip(
+                                label = "Backup KasGo",
+                                selected = activeSectionTab == "KASGO_BACKUP",
+                                onClick = { activeSectionTab = "KASGO_BACKUP" },
+                                modifier = Modifier.testTag("super_admin_tab_kasgo_backup")
+                            )
+                        }
                     }
 
                     when (activeSectionTab) {
+                        "KASGO_BACKUP" -> {
+                            SuperAdminKasGoBackupTab(
+                                viewModel = viewModel,
+                                onFeedback = { snackbarMessage = it }
+                            )
+                        }
                         "DONATIONS" -> {
                             SuperAdminDonationsTab(
                                 donations = allDonations,

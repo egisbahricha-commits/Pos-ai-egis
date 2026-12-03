@@ -1,5 +1,9 @@
 # Catatan Rilis & Fitur Baru KASLITE POS
 
+## v1.6.5
+- Pembaca Backup KasGo & Audit Laba Rugi (Khusus Admin Pusat): Admin Pusat dapat membuka file backup KasGo (.zip, .kasgo, .kaslite, .json, .db, .sqlite) untuk melihat seluruh isi toko (produk, penjualan, pembelian, pengeluaran, pemasukan, akun kas, pelanggan, pemasok, semua tabel, serta analisa Laba Rugi lengkap dan per periode).
+- Seluruh Fitur Sebelumnya Tetap Aktif Lengkap: Mode Gratis dengan AdMob non-mengganggu, Mode Bebas Iklan donasi/lisensi, Import/Export Excel (.xlsx/.csv), Login sekali saja permanen, dan Website Resmi KASLITE.
+
 ## v1.6.4
 - Mode Gratis Dengan Iklan Non-Mengganggu (AdMob): Semua fitur kasir, barcode, produk, import/export Excel, laporan, multi-kas, dan backup kini terbuka penuh tanpa batas waktu 3 hari. Banner iklan adaptif hanya tampil di layar informasi (tidak muncul di layar Kasir & Scan Barcode, tanpa pop-up jeda, dan tidak menutupi tombol).
 - Mode Bebas Iklan (Ad-Free): Pengguna dengan kunci lisensi penuh atau donasi pengembang menikmati aplikasi 100% bebas iklan.

@@ -2147,4 +2147,165 @@ class ExampleRobolectricTest {
             targetDb.close()
         }
     }
+
+    @Test
+    fun `test KasGo backup reader reads ZIP JSON and SQLite backups with full Laba Rugi analytics`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val tempDir = File(context.cacheDir, "kasgo_reader_test").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        try {
+            val now = System.currentTimeMillis()
+            // 1. Build a ZIP archive simulating KasGo Indonesian-aliased JSON backup + Zip-Slip entry
+            val zipFile = File(tempDir, "toko_maju.kasgo")
+            val jsonPayload = """
+                {
+                  "manifest": { "storeName": "Konter Maju KasGo", "appVersion": "3.4.1", "createdAtMillis": $now },
+                  "tables": {
+                    "toko": [{ "id": 1, "nama_toko": "Konter Maju KasGo", "alamat": "Jl. Merdeka 10" }],
+                    "barang": [
+                      { "id": 10, "nama_barang": "Voucher Data 10GB", "kode_barcode": "VCH10", "harga_beli": 25000, "harga_jual": 30000, "stok": 15, "kategori": "Voucher" },
+                      { "id": 11, "nama_barang": "Transfer Bank", "tipe": "DIGITAL", "harga_beli": 0, "harga_jual": 5000, "stok": 0, "kategori": "PPOB" }
+                    ],
+                    "penjualan": [
+                      { "id": 101, "no_nota": "KG-001", "tanggal": $now, "nama_pelanggan": "Andi", "subtotal": 60000, "diskon": 2000, "total": 58000, "metode_bayar": "TUNAI", "status": "SELESAI" },
+                      { "id": 102, "no_nota": "KG-002", "tanggal": $now, "nama_pelanggan": "Sari", "subtotal": 100000, "admin_toko": 5000, "admin_provider": 1500, "komisi": 500, "total": 105000, "metode_bayar": "TRANSFER", "status": "COMPLETED" }
+                    ],
+                    "detail_penjualan": [
+                      { "id": 1, "penjualan_id": 101, "barang_id": 10, "nama_barang": "Voucher Data 10GB", "qty": 2, "harga_jual": 30000, "total": 60000, "modal": 25000 },
+                      { "id": 2, "penjualan_id": 102, "barang_id": 11, "nama_barang": "Transfer Bank", "qty": 1, "nominal": 100000, "harga_jual": 100000, "total": 100000, "admin_toko": 5000, "admin_provider": 1500, "komisi": 500 }
+                    ],
+                    "pembelian": [
+                      { "id": 201, "no_faktur": "PO-KG-1", "tanggal": $now, "nama_supplier": "Distributor Pusat", "total": 500000, "status": "DITERIMA" }
+                    ],
+                    "pengeluaran": [
+                      { "id": 301, "kategori": "Listrik & Internet", "jumlah": 10000, "tanggal": $now, "keterangan": "Token bulanan" }
+                    ],
+                    "pendapatan": [
+                      { "id": 401, "sumber": "Bonus Konter", "jumlah": 4000, "tanggal": $now, "keterangan": "Cashback" }
+                    ],
+                    "kas": [
+                      { "id": 1, "nama_kas": "Kas Laci", "saldo": 1250000 },
+                      { "id": 2, "nama_kas": "Saldo Agen", "saldo": 3500000 }
+                    ],
+                    "pelanggan": [
+                      { "id": 1, "nama": "Andi", "piutang": 25000 }
+                    ],
+                    "pemasok": [
+                      { "id": 1, "nama": "Distributor Pusat", "utang": 150000 }
+                    ]
+                  }
+                }
+            """.trimIndent()
+            java.util.zip.ZipOutputStream(zipFile.outputStream()).use { zos ->
+                zos.putNextEntry(java.util.zip.ZipEntry("backup.json"))
+                zos.write(jsonPayload.toByteArray(java.nio.charset.StandardCharsets.UTF_8))
+                zos.closeEntry()
+                zos.putNextEntry(java.util.zip.ZipEntry("../malicious_slip.txt"))
+                zos.write("blocked".toByteArray())
+                zos.closeEntry()
+            }
+
+            val zipInspect = com.example.data.backup.KasGoBackupReader.inspectUri(context, Uri.fromFile(zipFile))
+            assertEquals("Konter Maju KasGo", zipInspect.storeName)
+            assertEquals(2, zipInspect.products.size)
+            assertEquals(2, zipInspect.sales.size)
+            assertEquals(2, zipInspect.saleItems.size)
+            assertEquals(1, zipInspect.purchases.size)
+            assertEquals(1, zipInspect.expenses.size)
+            assertEquals(1, zipInspect.incomes.size)
+            assertEquals(2, zipInspect.cashAccounts.size)
+            assertEquals(4750000.0, zipInspect.totalCashBalance, 0.01)
+            assertEquals(25000.0, zipInspect.totalReceivable, 0.01)
+            assertEquals(150000.0, zipInspect.totalDebt, 0.01)
+
+            // Verify P&L math:
+            // Net Sales = 58000 + 105000 = 163000
+            // COGS = (2 * 25000) + 100000 = 150000; ProviderCost = 1500 -> GrossProfit = 163000 - 150000 - 1500 = 11500
+            // AgentComm = 500; OtherIncome = 4000; Expenses = 10000 -> NetProfit = 11500 + 500 + 4000 - 10000 = 6000
+            val pl = zipInspect.allTimeProfitLoss
+            assertEquals(163000.0, pl.netSales, 0.01)
+            assertEquals(150000.0, pl.cogs, 0.01)
+            assertEquals(11500.0, pl.grossProfit, 0.01)
+            assertEquals(6000.0, pl.netProfit, 0.01)
+
+            val monthlySummary = com.example.data.backup.KasGoBackupAnalytics.calculatePeriodProfitLoss(
+                zipInspect,
+                ProfitLossPeriod.BULANAN,
+                0
+            )
+            assertEquals(6000.0, monthlySummary.netProfit, 0.01)
+
+            // 2. Build a raw binary SQLite .db KasGo backup and verify reading
+            val sqliteFile = File(tempDir, "kasgo_raw.db")
+            val rawDb = android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(sqliteFile, null)
+            try {
+                rawDb.execSQL("CREATE TABLE store_profile (id INTEGER PRIMARY KEY, name TEXT)")
+                rawDb.execSQL("INSERT INTO store_profile VALUES (1, 'Toko SQLite KasGo')")
+                rawDb.execSQL("CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT, purchase_price REAL, selling_price REAL, stock REAL)")
+                rawDb.execSQL("INSERT INTO products VALUES (1, 'Kopi Hitam', 3000, 5000, 20)")
+                rawDb.execSQL("CREATE TABLE sales (id INTEGER PRIMARY KEY, invoice_number TEXT, date INTEGER, subtotal REAL, discount REAL, final_amount REAL, status TEXT)")
+                rawDb.execSQL("INSERT INTO sales VALUES (1, 'SQL-001', $now, 10000, 0, 10000, 'COMPLETED')")
+                rawDb.execSQL("CREATE TABLE sale_items (id INTEGER PRIMARY KEY, sale_id INTEGER, product_id INTEGER, product_name TEXT, quantity REAL, unit_price REAL, subtotal REAL, purchase_price_snapshot REAL)")
+                rawDb.execSQL("INSERT INTO sale_items VALUES (1, 1, 1, 'Kopi Hitam', 2, 5000, 10000, 3000)")
+                rawDb.execSQL("CREATE TABLE expenses (id INTEGER PRIMARY KEY, category TEXT, amount REAL, date INTEGER)")
+                rawDb.execSQL("INSERT INTO expenses VALUES (1, 'Gula', 1000, $now)")
+            } finally {
+                rawDb.close()
+            }
+
+            val sqliteInspect = com.example.data.backup.KasGoBackupReader.inspectUri(context, Uri.fromFile(sqliteFile))
+            assertEquals("Toko SQLite KasGo", sqliteInspect.storeName)
+            assertEquals(1, sqliteInspect.products.size)
+            assertEquals(1, sqliteInspect.sales.size)
+            // Profit = 10000 - (2*3000) - 1000 = 3000
+            assertEquals(3000.0, sqliteInspect.allTimeProfitLoss.netProfit, 0.01)
+
+            // 3. Super-Admin-only security enforcement in PosViewModel
+            val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+            val store = FirebaseSessionStore(app)
+            store.clearPersistentLoginSession()
+            store.clearSupabaseSession()
+            store.clearLicenseSnapshot()
+
+            val nonAdminVm = com.example.ui.viewmodel.PosViewModel(app)
+            assertFalse(nonAdminVm.hasMenuPermission(Screen.SUPER_ADMIN))
+            nonAdminVm.inspectKasGoBackupUri(Uri.fromFile(zipFile))
+            assertNull("Non-admin must NOT load KasGo backup", nonAdminVm.kasGoBackupState.value.inspection)
+            assertTrue(nonAdminVm.kasGoBackupState.value.errorMessage?.contains("Akses ditolak") == true)
+
+            // Authenticate Super Admin session & verify access works cleanly
+            store.saveSupabaseSession(
+                accessToken = "super-token",
+                refreshToken = "super-refresh",
+                uid = "super-uid",
+                email = SUPER_ADMIN_EMAIL,
+                fullName = "Admin Pusat"
+            )
+            store.savePersistentLoginSession(
+                userId = 0L,
+                username = SUPER_ADMIN_EMAIL,
+                userName = "Admin Pusat",
+                role = "Owner",
+                isSuperAdmin = true,
+                userEmail = SUPER_ADMIN_EMAIL
+            )
+            val adminVm = com.example.ui.viewmodel.PosViewModel(app)
+            assertTrue(adminVm.hasMenuPermission(Screen.SUPER_ADMIN))
+            adminVm.inspectKasGoBackupUri(Uri.fromFile(zipFile))
+            val inspectDeadline = System.currentTimeMillis() + 5000L
+            while (adminVm.kasGoBackupState.value.inspection == null && System.currentTimeMillis() < inspectDeadline) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                kotlinx.coroutines.delay(50)
+            }
+            assertNotNull("Super Admin must inspect KasGo backup successfully", adminVm.kasGoBackupState.value.inspection)
+            assertEquals(6000.0, adminVm.kasGoBackupState.value.inspection!!.allTimeProfitLoss.netProfit, 0.01)
+
+            adminVm.logoutToLoginScreen()
+            assertNull("Logout must clear inspected KasGo data", adminVm.kasGoBackupState.value.inspection)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }
