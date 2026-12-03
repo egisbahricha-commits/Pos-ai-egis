@@ -268,12 +268,12 @@ fun SettingsScreen(viewModel: PosViewModel) {
             val daysLeft = ((licenseUiState.remainingMillis.coerceAtLeast(0L) + 86_399_999L) / 86_400_000L)
             val isLifetime = licenseUiState.accessStatus == LicenseAccessStatus.FULL_ACTIVE && licenseUiState.expiresAtMillis <= 0L
             val (badgeLabel, badgeType) = when (licenseUiState.accessStatus) {
-                LicenseAccessStatus.FULL_ACTIVE -> (if (isLifetime) "SELAMANYA" else "FULL ($daysLeft hr)") to BadgeType.SUCCESS
-                LicenseAccessStatus.DEMO_ACTIVE -> "DEMO ($daysLeft hr)" to BadgeType.INFO
-                LicenseAccessStatus.DEMO_EXPIRED -> "EXPIRED" to BadgeType.DANGER
+                LicenseAccessStatus.FULL_ACTIVE -> (if (isLifetime) "BEBAS IKLAN" else "FULL ($daysLeft hr)") to BadgeType.SUCCESS
+                LicenseAccessStatus.DEMO_ACTIVE,
+                LicenseAccessStatus.DEMO_EXPIRED,
+                LicenseAccessStatus.UNREGISTERED -> "GRATIS • IKLAN" to BadgeType.INFO
                 LicenseAccessStatus.SUSPENDED -> "SUSPEND" to BadgeType.DANGER
                 LicenseAccessStatus.DEVICE_MISMATCH -> "BEDA HP" to BadgeType.DANGER
-                LicenseAccessStatus.UNREGISTERED -> "BELUM AKTIF" to BadgeType.WARNING
             }
             val registeredEmail = licenseUiState.ownerEmail.ifBlank { authUiState.lastEmail }.ifBlank { "-" }
             val expiryNote = if (licenseUiState.accessStatus == LicenseAccessStatus.FULL_ACTIVE && licenseUiState.expiresAtMillis > 0L) {
@@ -282,6 +282,11 @@ fun SettingsScreen(viewModel: PosViewModel) {
             } else if (isLifetime) {
                 " • Permanen Selamanya"
             } else ""
+            val adStatusNote = if (licenseUiState.shouldShowAds) {
+                "Status Iklan: Banner AdMob Aktif (non-mengganggu, disembunyikan saat kasir/scan)"
+            } else {
+                "Status Iklan: Bebas Iklan (Ad-Free)"
+            }
 
             Card(
                 shape = RoundedCornerShape(14.dp),
@@ -294,17 +299,17 @@ fun SettingsScreen(viewModel: PosViewModel) {
                         icon = Icons.Default.VerifiedUser,
                         title = when (licenseUiState.accessStatus) {
                             LicenseAccessStatus.FULL_ACTIVE -> if (isLifetime) {
-                                "Lisensi Penuh Selamanya"
+                                "Lisensi Penuh Selamanya (Bebas Iklan)"
                             } else {
-                                "Lisensi Penuh Aktif (Sisa $daysLeft hari)"
+                                "Lisensi Penuh Bebas Iklan (Sisa $daysLeft hari)"
                             }
-                            LicenseAccessStatus.DEMO_ACTIVE -> "Mode Demo 3 Hari (Sisa $daysLeft hari)"
-                            LicenseAccessStatus.DEMO_EXPIRED -> "Masa Aktif Berakhir (Hanya Produk)"
+                            LicenseAccessStatus.DEMO_ACTIVE,
+                            LicenseAccessStatus.DEMO_EXPIRED,
+                            LicenseAccessStatus.UNREGISTERED -> "Mode Gratis KASLITE (Dengan Iklan)"
                             LicenseAccessStatus.SUSPENDED -> "Lisensi Dinonaktifkan"
                             LicenseAccessStatus.DEVICE_MISMATCH -> "Terikat Perangkat Lain"
-                            LicenseAccessStatus.UNREGISTERED -> "Status Lokal"
                         },
-                        subtitle = "Email: $registeredEmail • Paket: ${licenseUiState.planType.ifBlank { "DEMO" }}$expiryNote\nAktivasi / perpanjangan hubungi: $SUPER_ADMIN_EMAIL",
+                        subtitle = "Email: $registeredEmail • Paket: ${if (licenseUiState.isFullActive) "FULL BEBAS IKLAN" else "GRATIS BERIKLAN"}$expiryNote\n$adStatusNote\nAktivasi / perpanjangan hubungi: $SUPER_ADMIN_EMAIL",
                         badgeText = badgeLabel,
                         badgeType = badgeType,
                         onClick = { showLicenseKeyDialog = true }
@@ -313,7 +318,7 @@ fun SettingsScreen(viewModel: PosViewModel) {
                     SettingsMenuRow(
                         icon = Icons.Default.Refresh,
                         title = if (licenseUiState.isRefreshing) "Memeriksa ke server..." else "Cek Status Lisensi Online",
-                        subtitle = "Segarkan status Demo/Full dari pusat lisensi Supabase KASLITE",
+                        subtitle = "Segarkan status Mode Gratis / Bebas Iklan dari pusat lisensi Supabase KASLITE",
                         badgeText = if (licenseUiState.isRefreshing) "Cek..." else "Online",
                         badgeType = BadgeType.INFO,
                         onClick = {
@@ -330,7 +335,7 @@ fun SettingsScreen(viewModel: PosViewModel) {
                     SettingsMenuRow(
                         icon = Icons.Default.Key,
                         title = "Aktivasi Kunci Lisensi",
-                        subtitle = "Masukkan kode lisensi penuh yang diberikan oleh Admin Pusat",
+                        subtitle = "Masukkan kode lisensi penuh dari pengembang untuk mengaktifkan mode Bebas Iklan",
                         badgeText = "Masukkan Kode",
                         badgeType = BadgeType.NORMAL,
                         onClick = { showLicenseKeyDialog = true }
@@ -338,9 +343,9 @@ fun SettingsScreen(viewModel: PosViewModel) {
                     HorizontalDivider(color = BorderDefault)
                     SettingsMenuRow(
                         icon = Icons.Default.Favorite,
-                        title = "Donasi ke Pengembang",
-                        subtitle = "Dukung pengembangan KASLITE (Rp 10rb/bln, Rp 50rb/thn, Rp 250rb Selamanya)",
-                        badgeText = "Donasi",
+                        title = "Donasi ke Pengembang (Bebas Iklan)",
+                        subtitle = "Dukung KASLITE & hilangkan banner iklan (Rp 10rb/bln, Rp 50rb/thn, Rp 250rb Selamanya)",
+                        badgeText = "Bebas Iklan",
                         badgeType = BadgeType.SUCCESS,
                         onClick = { viewModel.navigateTo(Screen.DONASI_PENGEMBANG) }
                     )

@@ -17,9 +17,10 @@ android {
     applicationId = "com.aistudio.geraiunapos.egisba"
     minSdk = 24
     targetSdk = 36
-    versionCode = 11
-    versionName = "1.6.3"
+    versionCode = 12
+    versionName = "1.6.4"
 
+    manifestPlaceholders["ADMOB_APP_ID"] = "ca-app-pub-3940256099942544~3347511713"
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
@@ -108,6 +109,7 @@ dependencies {
   implementation(libs.androidx.room.runtime)
   implementation(libs.coil.compose)
   implementation(libs.mlkit.barcode.scanning)
+  implementation(libs.play.services.ads)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
   // implementation(libs.firebase.firestore)

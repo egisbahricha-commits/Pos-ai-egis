@@ -148,24 +148,30 @@ fun DashboardScreen(viewModel: PosViewModel) {
             }
         }
 
-        // KASLITE Local Mode & License Status Banner
+        // KASLITE Mode Gratis (Dengan Iklan) & Lisensi Penuh Bebas Iklan Banner
         item {
             val isFull = licenseUiState.accessStatus == LicenseAccessStatus.FULL_ACTIVE
-            val isDemo = licenseUiState.accessStatus == LicenseAccessStatus.DEMO_ACTIVE
+            val isFreeMode = !isFull && !licenseUiState.isLockedToProductOnly
             val remainingDays = ((licenseUiState.remainingMillis + 86_399_999L) / 86_400_000L).toInt().coerceAtLeast(0)
             Surface(
-                onClick = { viewModel.navigateTo(Screen.PENGATURAN) },
+                onClick = {
+                    if (isFreeMode) {
+                        viewModel.navigateTo(Screen.DONASI_PENGEMBANG)
+                    } else {
+                        viewModel.navigateTo(Screen.PENGATURAN)
+                    }
+                },
                 shape = RoundedCornerShape(12.dp),
                 color = when {
                     isFull -> Emerald50
-                    isDemo -> Sapphire50
+                    isFreeMode -> Sapphire50
                     else -> Rose100
                 },
                 border = BorderStroke(
                     1.dp,
                     when {
                         isFull -> Emerald700.copy(alpha = 0.35f)
-                        isDemo -> Sapphire200
+                        isFreeMode -> Sapphire200
                         else -> Rose500.copy(alpha = 0.45f)
                     }
                 ),
@@ -178,32 +184,31 @@ fun DashboardScreen(viewModel: PosViewModel) {
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                         Icon(
-                            imageVector = if (isFull || isDemo) Icons.Default.VerifiedUser else Icons.Default.Lock,
+                            imageVector = if (isFull || isFreeMode) Icons.Default.VerifiedUser else Icons.Default.Lock,
                             contentDescription = null,
                             tint = when {
                                 isFull -> Emerald700
-                                isDemo -> AccentBlue
+                                isFreeMode -> AccentBlue
                                 else -> Rose500
                             },
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = when (licenseUiState.accessStatus) {
-                                LicenseAccessStatus.FULL_ACTIVE -> if (licenseUiState.expiresAtMillis > 0L) {
-                                    "KASLITE Lisensi Penuh (Sisa $remainingDays hari) • Ketuk untuk Perpanjang / Backup"
-                                } else {
-                                    "KASLITE Lisensi Penuh Selamanya • Data 100% Lokal & Backup Siap"
-                                }
-                                LicenseAccessStatus.DEMO_ACTIVE ->
-                                    "Mode Demo KASLITE (Sisa $remainingDays hari) • Ketuk untuk Aktivasi / Backup"
+                            text = when {
+                                isFull && licenseUiState.expiresAtMillis > 0L ->
+                                    "KASLITE Bebas Iklan (Sisa $remainingDays hari) • Ketuk untuk Pengaturan"
+                                isFull ->
+                                    "KASLITE Bebas Iklan Selamanya • Data 100% Lokal & Backup Siap"
+                                isFreeMode ->
+                                    "Mode Gratis (Dengan Iklan) • Semua Fitur Terbuka • Ketuk untuk Bebas Iklan"
                                 else ->
-                                    "Lisensi Berakhir / Terkunci • Hubungi Super Admin atau Ketuk Pengaturan"
+                                    "Akun Terkunci Admin • Hubungi Super Admin atau Ketuk Pengaturan"
                             },
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = when {
-                                    isFull -> Emerald800
-                                    isDemo -> Sapphire800
+                                    isFull -> Emerald700
+                                    isFreeMode -> Sapphire800
                                     else -> Rose500
                                 },
                                 fontWeight = FontWeight.SemiBold,
@@ -215,10 +220,10 @@ fun DashboardScreen(viewModel: PosViewModel) {
                     }
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = "Pengaturan & Backup",
+                        contentDescription = if (isFreeMode) "Buka Donasi Bebas Iklan" else "Pengaturan & Backup",
                         tint = when {
                             isFull -> Emerald700
-                            isDemo -> AccentBlue
+                            isFreeMode -> AccentBlue
                             else -> Rose500
                         },
                         modifier = Modifier.size(16.dp)

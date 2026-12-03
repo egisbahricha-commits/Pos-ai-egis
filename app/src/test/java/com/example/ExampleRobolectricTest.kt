@@ -421,13 +421,16 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `test KASLITE 3-day demo licensing, clock tamper protection, and product-only feature lock`() {
+    fun `test KASLITE free ad-supported mode, clock tamper protection, admin locks, and AdMob safe screen gating`() {
         assertEquals("egisbahricha@gmail.com", SUPER_ADMIN_EMAIL)
         assertEquals(3L * 24L * 60L * 60L * 1000L, DEMO_DURATION_MILLIS)
 
-        // 1. Unregistered snapshot
+        // 1. Unregistered snapshot opens in Free Ad-Supported Mode (unlocked + ads active)
         val unregistered = evaluateLocalLicenseState(null, 1_700_000_000_000L, "dev-1")
         assertEquals(LicenseAccessStatus.UNREGISTERED, unregistered.accessStatus)
+        assertFalse(unregistered.isLockedToProductOnly)
+        assertTrue(unregistered.isFreeAdSupported)
+        assertTrue(unregistered.shouldShowAds)
 
         val start = 1_700_000_000_000L
         val demoEnd = start + DEMO_DURATION_MILLIS
@@ -445,24 +448,29 @@ class ExampleRobolectricTest {
             maxSeenClockMillis = start + 1_000L
         )
 
-        // 2. Demo active before expiry
+        // 2. Demo active before expiry -> unlocked + ads shown
         val activeDemo = evaluateLocalLicenseState(demoSnap, start + 60_000L, "dev-1")
         assertEquals(LicenseAccessStatus.DEMO_ACTIVE, activeDemo.accessStatus)
         assertFalse(activeDemo.isLockedToProductOnly)
+        assertTrue(activeDemo.isFreeAdSupported)
+        assertTrue(activeDemo.shouldShowAds)
         assertTrue(activeDemo.remainingMillis > 0L)
 
-        // 3. Demo expired after 3 days
+        // 3. After trial period ends -> status is DEMO_EXPIRED but stays UNLOCKED in Free Ad-Supported Mode
         val expiredDemo = evaluateLocalLicenseState(demoSnap, demoEnd + 1_000L, "dev-1")
         assertEquals(LicenseAccessStatus.DEMO_EXPIRED, expiredDemo.accessStatus)
-        assertTrue(expiredDemo.isLockedToProductOnly)
+        assertFalse(expiredDemo.isLockedToProductOnly)
+        assertTrue(expiredDemo.isFreeAdSupported)
+        assertTrue(expiredDemo.shouldShowAds)
 
-        // 4. Clock rollback blocked by monotonic maxSeenClockMillis
+        // 4. Clock rollback still detected by monotonic maxSeenClockMillis
         val rollbackSnap = demoSnap.copy(maxSeenClockMillis = demoEnd + 5_000L)
         val rolledBack = evaluateLocalLicenseState(rollbackSnap, start + 10_000L, "dev-1")
         assertEquals(LicenseAccessStatus.DEMO_EXPIRED, rolledBack.accessStatus)
-        assertTrue(rolledBack.isLockedToProductOnly)
+        assertFalse(rolledBack.isLockedToProductOnly)
+        assertTrue(rolledBack.shouldShowAds)
 
-        // 5. Device mismatch & suspended locks
+        // 5. Device mismatch & suspended still trigger admin security lock
         val mismatch = evaluateLocalLicenseState(demoSnap, start + 60_000L, "dev-other")
         assertEquals(LicenseAccessStatus.DEVICE_MISMATCH, mismatch.accessStatus)
         assertTrue(mismatch.isLockedToProductOnly)
@@ -471,7 +479,7 @@ class ExampleRobolectricTest {
         assertEquals(LicenseAccessStatus.SUSPENDED, suspended.accessStatus)
         assertTrue(suspended.isLockedToProductOnly)
 
-        // 6. FULL license unlocks all menus
+        // 6. FULL license unlocks all menus AND disables ads (Ad-Free)
         val fullActive = evaluateLocalLicenseState(
             demoSnap.copy(planType = "FULL", status = "ACTIVE", expiresAtMillis = 0L),
             demoEnd + 10_000_000L,
@@ -479,8 +487,10 @@ class ExampleRobolectricTest {
         )
         assertEquals(LicenseAccessStatus.FULL_ACTIVE, fullActive.accessStatus)
         assertFalse(fullActive.isLockedToProductOnly)
+        assertFalse(fullActive.isFreeAdSupported)
+        assertFalse(fullActive.shouldShowAds)
 
-        // 7. Screen gating while locked: only Produk + Pengaturan
+        // 7. Screen gating while admin-locked: only Produk + Pengaturan
         assertTrue(isScreenAllowedWhenDemoLocked(Screen.PRODUK))
         assertTrue(isScreenAllowedWhenDemoLocked(Screen.MANAJEMEN_PRODUK))
         assertTrue(isScreenAllowedWhenDemoLocked(Screen.SCAN_BARCODE))
@@ -489,6 +499,27 @@ class ExampleRobolectricTest {
         assertFalse(isScreenAllowedWhenDemoLocked(Screen.DASHBOARD))
         assertFalse(isScreenAllowedWhenDemoLocked(Screen.LAPORAN))
         assertFalse(isScreenAllowedWhenDemoLocked(Screen.KEUANGAN))
+
+        // 8. AdMob non-intrusive screen rules: hide on fast cashier, barcode scanner, donation, bug report, and Super Admin
+        assertFalse(com.example.ads.KasLiteAdManager.isSafeAdScreen(Screen.POS_KASIR))
+        assertFalse(com.example.ads.KasLiteAdManager.isSafeAdScreen(Screen.SCAN_BARCODE))
+        assertFalse(com.example.ads.KasLiteAdManager.isSafeAdScreen(Screen.DONASI_PENGEMBANG))
+        assertFalse(com.example.ads.KasLiteAdManager.isSafeAdScreen(Screen.LAPOR_BUG))
+        assertFalse(com.example.ads.KasLiteAdManager.isSafeAdScreen(Screen.SUPER_ADMIN))
+
+        assertTrue(com.example.ads.KasLiteAdManager.isSafeAdScreen(Screen.DASHBOARD))
+        assertTrue(com.example.ads.KasLiteAdManager.isSafeAdScreen(Screen.PRODUK))
+        assertTrue(com.example.ads.KasLiteAdManager.isSafeAdScreen(Screen.LAPORAN))
+        assertTrue(com.example.ads.KasLiteAdManager.isSafeAdScreen(Screen.PENGATURAN))
+        assertTrue(com.example.ads.KasLiteAdManager.isSafeAdScreen(Screen.RIWAYAT_TRANSAKSI))
+
+        // 9. Banner visibility matrix: only free-mode non-super-admin users on safe screens
+        assertTrue(com.example.ads.KasLiteAdManager.shouldDisplayBanner(false, expiredDemo, Screen.DASHBOARD))
+        assertTrue(com.example.ads.KasLiteAdManager.shouldDisplayBanner(false, unregistered, Screen.PRODUK))
+        assertFalse(com.example.ads.KasLiteAdManager.shouldDisplayBanner(false, expiredDemo, Screen.POS_KASIR))
+        assertFalse(com.example.ads.KasLiteAdManager.shouldDisplayBanner(false, expiredDemo, Screen.SCAN_BARCODE))
+        assertFalse(com.example.ads.KasLiteAdManager.shouldDisplayBanner(false, fullActive, Screen.DASHBOARD))
+        assertFalse(com.example.ads.KasLiteAdManager.shouldDisplayBanner(true, expiredDemo, Screen.DASHBOARD))
     }
 
     @Test

@@ -1,5 +1,10 @@
 # Catatan Rilis & Fitur Baru KASLITE POS
 
+## v1.6.4
+- Mode Gratis Dengan Iklan Non-Mengganggu (AdMob): Semua fitur kasir, barcode, produk, import/export Excel, laporan, multi-kas, dan backup kini terbuka penuh tanpa batas waktu 3 hari. Banner iklan adaptif hanya tampil di layar informasi (tidak muncul di layar Kasir & Scan Barcode, tanpa pop-up jeda, dan tidak menutupi tombol).
+- Mode Bebas Iklan (Ad-Free): Pengguna dengan kunci lisensi penuh atau donasi pengembang menikmati aplikasi 100% bebas iklan.
+- Semua Fitur Sebelumnya Tetap Lengkap: Login sekali saja otomatis bertahan antar restart/update, import/export Excel (.xlsx/.csv), dan tautan resmi https://kaslite-smart-pos.ai.studio/.
+
 ## v1.6.3
 - Ekspor Barang ke Excel (.xlsx): Ekspor seluruh daftar barang (nama, barcode, kategori, satuan, harga modal, harga jual, stok, stok minimal, tipe, merek & varian) untuk disimpan atau dibagikan ke WhatsApp/Drive.
 - Penyempurnaan Import Barang Excel (.xlsx / .csv): Pembacaan barcode angka/notasi ilmiah Excel lebih akurat, dukungan format harga Rp, serta kompatibel penuh untuk edit massal lalu import kembali.

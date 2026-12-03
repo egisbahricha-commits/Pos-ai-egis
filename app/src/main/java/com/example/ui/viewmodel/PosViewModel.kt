@@ -108,7 +108,7 @@ fun evaluateLocalLicenseState(
     if (snapshot == null) {
         return LicenseUiState(
             accessStatus = LicenseAccessStatus.UNREGISTERED,
-            message = "Daftar online dengan Email & Password untuk memulai Demo 3 hari."
+            message = "Mode Gratis Aktif (Dengan Iklan) • Semua fitur terbuka, donasi untuk bebas iklan."
         )
     }
     val effectiveNow = maxOf(nowMillis, snapshot.maxSeenClockMillis)
@@ -164,7 +164,7 @@ fun evaluateLocalLicenseState(
                 expiresAtMillis = exp,
                 remainingMillis = 0L,
                 lastVerifiedAtMillis = snapshot.lastVerifiedAtMillis,
-                message = "Masa aktif lisensi telah berakhir. Hanya menu Produk & Pengaturan yang dapat diakses."
+                message = "Mode Gratis Aktif (Dengan Iklan) • Semua fitur terbuka, donasi untuk bebas iklan."
             )
         }
         val rem = if (exp > 0L) (exp - effectiveNow).coerceAtLeast(0L) else Long.MAX_VALUE
@@ -180,7 +180,7 @@ fun evaluateLocalLicenseState(
             expiresAtMillis = exp,
             remainingMillis = rem,
             lastVerifiedAtMillis = snapshot.lastVerifiedAtMillis,
-            message = "Lisensi Penuh Aktif"
+            message = "Lisensi Penuh Bebas Iklan Aktif"
         )
     }
 
@@ -204,7 +204,7 @@ fun evaluateLocalLicenseState(
             expiresAtMillis = snapshot.expiresAtMillis,
             remainingMillis = 0L,
             lastVerifiedAtMillis = snapshot.lastVerifiedAtMillis,
-            message = "Masa Demo 3 hari telah berakhir. Hubungi $SUPER_ADMIN_EMAIL untuk aktivasi penuh."
+            message = "Mode Gratis Aktif (Dengan Iklan) • Semua fitur terbuka, donasi untuk bebas iklan."
         )
     } else {
         val rem = if (demoEnd > 0L) (demoEnd - effectiveNow).coerceAtLeast(0L) else DEMO_DURATION_MILLIS
@@ -220,7 +220,7 @@ fun evaluateLocalLicenseState(
             expiresAtMillis = snapshot.expiresAtMillis,
             remainingMillis = rem,
             lastVerifiedAtMillis = snapshot.lastVerifiedAtMillis,
-            message = "Mode Demo 3 Hari Aktif"
+            message = "Mode Gratis Aktif (Dengan Iklan)"
         )
     }
 }
@@ -620,10 +620,10 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                             _userMessage.value = "Lisensi terikat di perangkat lain."
                         }
                         LicenseAccessStatus.DEMO_EXPIRED -> {
-                            _userMessage.value = "Masa aktif lisensi berakhir. Hanya menu Produk & Pengaturan aktif."
+                            _userMessage.value = "Mode Gratis (Dengan Iklan) aktif — semua menu terbuka. Donasi untuk Bebas Iklan."
                         }
                         LicenseAccessStatus.FULL_ACTIVE -> {
-                            _userMessage.value = "Lisensi FULL aktif! Semua menu terbuka."
+                            _userMessage.value = "Lisensi FULL Bebas Iklan aktif! Semua menu terbuka tanpa iklan."
                         }
                         else -> Unit
                     }
@@ -945,7 +945,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     fun navigateTo(screen: Screen) {
         val isSuper = _authUiState.value.isSuperAdmin
         if (!isSuper && _licenseUiState.value.isLockedToProductOnly && !isScreenAllowedWhenDemoLocked(screen)) {
-            _userMessage.value = "Masa Demo 3 hari telah berakhir / akun terkunci. Hanya menu Produk & Pengaturan yang dapat diakses. Hubungi Admin Pusat ($SUPER_ADMIN_EMAIL)."
+            _userMessage.value = "Akun terkunci / terikat perangkat lain. Hanya menu Produk & Pengaturan yang dapat diakses. Hubungi Admin Pusat ($SUPER_ADMIN_EMAIL)."
             return
         }
         if (!hasMenuPermission(screen)) {
@@ -1299,7 +1299,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
 
                 val infoMsg = when {
                     existingLicense == null ->
-                        "Email ${session.email} terverifikasi! Lengkapi data toko & PIN untuk aktivasi Trial Demo 3 hari."
+                        "Email ${session.email} terverifikasi! Lengkapi data toko & PIN untuk mulai memakai KASLITE Mode Gratis."
                     existingLicense.deviceId.isNotBlank() && existingLicense.deviceId != currentDeviceId ->
                         "Email ${session.email} sudah terdaftar di perangkat lain. Hubungi Admin Pusat ($SUPER_ADMIN_EMAIL) untuk Reset Device."
                     else ->
@@ -1495,7 +1495,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                     grantedYearlyPromo ->
                         "Selamat! Anda mendapat PROMO GRATIS 1 TAHUN — Lisensi Penuh 365 Hari aktif untuk $cleanStore!"
                     else ->
-                        "Pendaftaran sukses! Mode Demo 3 Hari aktif untuk $cleanStore."
+                        "Pendaftaran sukses! Mode Gratis (Dengan Iklan) aktif untuk $cleanStore — semua fitur terbuka."
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -1576,7 +1576,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         }
                         _userMessage.value = if (_licenseUiState.value.isLockedToProductOnly) {
-                            "Selamat datang, ${user.name}. Masa Demo 3 hari telah berakhir (akses terbatas Produk & Pengaturan)."
+                            "Selamat datang, ${user.name}. Akun terkunci / terikat perangkat lain (akses terbatas Produk & Pengaturan)."
                         } else {
                             "Selamat datang, ${user.name} ($roleDisplay)"
                         }
@@ -1641,12 +1641,12 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                 firebaseSessionStore.saveFromLicenseDoc(fetched)
                 refreshLicenseStateFromStore()
                 val statusLabel = when (_licenseUiState.value.accessStatus) {
-                    LicenseAccessStatus.FULL_ACTIVE -> "Lisensi FULL Aktif! Semua menu terbuka."
-                    LicenseAccessStatus.DEMO_ACTIVE -> "Mode Demo aktif."
-                    LicenseAccessStatus.DEMO_EXPIRED -> "Masa Demo berakhir. Hubungi $SUPER_ADMIN_EMAIL."
+                    LicenseAccessStatus.FULL_ACTIVE -> "Lisensi FULL Bebas Iklan Aktif! Semua menu terbuka tanpa iklan."
+                    LicenseAccessStatus.DEMO_ACTIVE -> "Mode Gratis (Dengan Iklan) aktif — semua menu terbuka."
+                    LicenseAccessStatus.DEMO_EXPIRED -> "Mode Gratis (Dengan Iklan) aktif — semua fitur terbuka. Donasi untuk Bebas Iklan."
                     LicenseAccessStatus.SUSPENDED -> "Lisensi dinonaktifkan Admin Pusat."
                     LicenseAccessStatus.DEVICE_MISMATCH -> "Lisensi terikat perangkat lain. Minta Reset Device ke Admin Pusat."
-                    LicenseAccessStatus.UNREGISTERED -> "Lisensi belum terdaftar."
+                    LicenseAccessStatus.UNREGISTERED -> "Mode Gratis (Dengan Iklan) aktif."
                 }
                 _userMessage.value = statusLabel
                 _authUiState.update { it.copy(authInfoMessage = statusLabel, authError = null) }

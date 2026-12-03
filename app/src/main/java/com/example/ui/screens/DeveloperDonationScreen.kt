@@ -164,14 +164,14 @@ fun DeveloperDonationScreen(viewModel: PosViewModel) {
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Donasi ke Pengembang KASLITE",
+                                text = "Donasi & Mode Bebas Iklan KASLITE",
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
                                 )
                             )
                             Text(
-                                text = "Dukungan Anda menjaga aplikasi terus berkembang",
+                                text = "Dukungan Anda menjaga aplikasi gratis tetap berkembang",
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     color = Color.White.copy(alpha = 0.85f)
                                 )
@@ -186,7 +186,7 @@ fun DeveloperDonationScreen(viewModel: PosViewModel) {
                         }
                     }
                     Text(
-                        text = "Sebagai ucapan terima kasih atas donasi dukungan ke pengembang, admin pusat akan mengirimkan kunci lisensi penuh KASLITE langsung ke email Anda.",
+                        text = "KASLITE dapat dipakai gratis selamanya dengan banner iklan ringan. Sebagai ucapan terima kasih atas donasi dukungan Anda, admin akan mengirimkan kunci akses Bebas Iklan (Ad-Free) penuh langsung ke email Anda.",
                         style = MaterialTheme.typography.bodySmall.copy(
                             color = Color.White.copy(alpha = 0.92f),
                             lineHeight = 18.sp

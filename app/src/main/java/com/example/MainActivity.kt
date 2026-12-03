@@ -116,6 +116,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ads.KasLiteAdManager
+import com.example.ads.KasLiteAdaptiveBannerAd
 import com.example.firebase.LicenseAccessStatus
 import com.example.firebase.LicenseUiState
 import com.example.ui.components.DesignToastSnackbar
@@ -161,6 +163,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        KasLiteAdManager.initializeIfNeeded(this)
         enableEdgeToEdge()
         setContent {
             val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
@@ -949,37 +952,7 @@ fun MainAppContent(viewModel: PosViewModel) {
                             .fillMaxSize()
                             .padding(paddingValues)
                     ) {
-                        if (!authUiState.isSuperAdmin && licenseUiState.isDemoActive) {
-                            val daysLeft = ((licenseUiState.remainingMillis.coerceAtLeast(0L) + 86_399_999L) / 86_400_000L)
-                            Surface(
-                                color = Sapphire50,
-                                border = BorderStroke(1.dp, Sapphire200),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "Mode Demo 3 Hari Aktif • Sisa $daysLeft hari",
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = Sapphire800
-                                        ),
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    TextButton(
-                                        onClick = { viewModel.navigateTo(Screen.PENGATURAN) },
-                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                                    ) {
-                                        Text("Aktivasi", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-                        } else if (isProductOnlyLocked) {
+                        if (isProductOnlyLocked) {
                             Surface(
                                 color = Rose100,
                                 border = BorderStroke(1.dp, Rose500.copy(alpha = 0.35f)),
@@ -996,10 +969,7 @@ fun MainAppContent(viewModel: PosViewModel) {
                                         Icon(Icons.Default.Lock, contentDescription = null, tint = Rose500, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = if (licenseUiState.accessStatus == LicenseAccessStatus.DEMO_EXPIRED)
-                                                "Demo 3 Hari Berakhir • Hanya Menu Produk & Pengaturan Aktif"
-                                            else
-                                                "Akun Terkunci • Hanya Menu Produk & Pengaturan Aktif",
+                                            text = "Akun Terkunci • Hanya Menu Produk & Pengaturan Aktif",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontWeight = FontWeight.Bold,
                                                 color = Rose500
@@ -1057,6 +1027,12 @@ fun MainAppContent(viewModel: PosViewModel) {
                                     Screen.SUPER_ADMIN -> SuperAdminScreen(viewModel) { viewModel.navigateTo(Screen.PENGATURAN) }
                                 }
                             }
+                        }
+
+                        if (KasLiteAdManager.shouldDisplayBanner(authUiState.isSuperAdmin, licenseUiState, currentScreen)) {
+                            KasLiteAdaptiveBannerAd(
+                                onRemoveAdsClick = { viewModel.navigateTo(Screen.DONASI_PENGEMBANG) }
+                            )
                         }
                     }
                 }
@@ -1199,7 +1175,7 @@ private fun DemoExpiredLockView(
     val reasonTitle = when (licenseUiState.accessStatus) {
         LicenseAccessStatus.SUSPENDED -> "Akun Dinonaktifkan Admin Pusat"
         LicenseAccessStatus.DEVICE_MISMATCH -> "Lisensi Terikat Perangkat Lain"
-        else -> "Masa Demo 3 Hari Telah Berakhir"
+        else -> "Akses Terbatas Admin Pusat"
     }
     Box(
         modifier = Modifier

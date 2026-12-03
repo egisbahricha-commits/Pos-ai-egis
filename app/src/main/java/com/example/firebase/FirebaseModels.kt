@@ -62,8 +62,7 @@ data class LicenseUiState(
     val message: String? = null
 ) {
     val isLockedToProductOnly: Boolean
-        get() = accessStatus == LicenseAccessStatus.DEMO_EXPIRED ||
-            accessStatus == LicenseAccessStatus.SUSPENDED ||
+        get() = accessStatus == LicenseAccessStatus.SUSPENDED ||
             accessStatus == LicenseAccessStatus.DEVICE_MISMATCH
 
     val isFullActive: Boolean
@@ -71,6 +70,14 @@ data class LicenseUiState(
 
     val isDemoActive: Boolean
         get() = accessStatus == LicenseAccessStatus.DEMO_ACTIVE
+
+    val isFreeAdSupported: Boolean
+        get() = accessStatus == LicenseAccessStatus.UNREGISTERED ||
+            accessStatus == LicenseAccessStatus.DEMO_ACTIVE ||
+            accessStatus == LicenseAccessStatus.DEMO_EXPIRED
+
+    val shouldShowAds: Boolean
+        get() = accessStatus != LicenseAccessStatus.FULL_ACTIVE
 }
 
 data class FirebaseAuthUiState(
@@ -132,14 +139,14 @@ enum class DonationPackage(
         priceLabel = "Rp 10.000 / bulan",
         amountRupiah = 10_000L,
         durationDays = 30,
-        badge = "Fleksibel 30 Hari",
-        summary = "Dukungan pengembangan bulanan agar KASLITE terus terawat, mendapatkan kunci akses penuh 30 hari.",
+        badge = "Bebas Iklan 30 Hari",
+        summary = "Dukungan pengembangan bulanan agar KASLITE terus terawat, membuka mode Bebas Iklan penuh selama 30 hari.",
         features = listOf(
+            "Bebas Iklan (Ad-Free) sepenuhnya tanpa banner di seluruh layar aplikasi selama 30 hari",
             "Kasir POS lengkap multi-pembayaran (Tunai, QRIS, Transfer, Kasbon) + cetak struk thermal Bluetooth/USB/PDF",
             "Scan Barcode super cepat via Kamera & Alat Scanner eksternal langsung masuk keranjang",
             "Multi Kas Toko, Saldo Bank, Konter Pulsa & Tabel Tarif Admin PPOB bertingkat",
-            "Manajemen Stok & Inventaris lengkap: stok opname, grosir bertingkat, varian & paket bundling",
-            "24 Laporan Analitik + Laba Rugi harian/mingguan/bulanan/tahunan + Export Excel (.xlsx)",
+            "Manajemen Stok & Inventaris lengkap: stok opname, grosir bertingkat, varian, import & export Excel (.xlsx)",
             "Backup & Restore penuh (.kaslite) beserta seluruh foto produk"
         )
     ),
@@ -149,13 +156,13 @@ enum class DonationPackage(
         priceLabel = "Rp 50.000 / tahun",
         amountRupiah = 50_000L,
         durationDays = 365,
-        badge = "Hemat 58%",
-        summary = "Kontribusi 1 tahun penuh — lebih hemat dibanding bulanan, membuka seluruh fitur toko selama 365 hari.",
+        badge = "Hemat 58% • Ad-Free",
+        summary = "Kontribusi 1 tahun penuh — lebih hemat dibanding bulanan, menikmati KASLITE Bebas Iklan selama 365 hari.",
         features = listOf(
-            "Seluruh fitur unggulan Paket Donasi Bulanan terbuka penuh 365 hari",
+            "Bebas Iklan (Ad-Free) penuh selama 365 hari tanpa banner iklan apa pun",
+            "Seluruh modul Kasir, Multi-Kas, PPOB, Laba Rugi, Import & Export Excel terbuka tanpa batas",
             "Kelola Utang & Piutang pelanggan + rekap jatuh tempo & pengingat WhatsApp",
             "Asisten AI Chat KASLITE untuk pencatatan transaksi, stok, & tanya laporan secara cepat",
-            "Manajemen multi-user (Owner & Kasir dengan PIN 6 digit & izin menu per layar)",
             "Pembaruan fitur rutin & verifikasi kunci lisensi online selama 1 tahun penuh",
             "Dukungan pemulihan device & bantuan admin pusat via email"
         )
@@ -166,10 +173,10 @@ enum class DonationPackage(
         priceLabel = "Rp 250.000 Selamanya",
         amountRupiah = 250_000L,
         durationDays = 0,
-        badge = "Selamanya • Prioritas",
-        summary = "Kontribusi satu kali seumur hidup — dukungan penuh bagi pengembang untuk akses permanen tanpa perpanjangan.",
+        badge = "Bebas Iklan Selamanya",
+        summary = "Kontribusi satu kali seumur hidup — dukungan penuh bagi pengembang untuk akses Bebas Iklan permanen tanpa perpanjangan.",
         features = listOf(
-            "Seluruh fitur unggulan KASLITE aktif PERMANEN selamanya tanpa batas masa berlaku",
+            "Bebas Iklan (Ad-Free) PERMANEN selamanya tanpa banner dan tanpa batas masa berlaku",
             "Bebas akses seluruh modul Kasir, Multi-Kas, PPOB, Laba Rugi, Excel, & Backup .kaslite",
             "Tanpa donasi ulang bulanan/tahunan di perangkat terdaftar",
             "Prioritas penanganan Menu Laporan Bug & permintaan perbaikan fitur",

@@ -102,17 +102,32 @@ jobs:
           unzip -q /tmp/gradle.zip -d /opt
           echo "/opt/gradle-9.3.1/bin" >> "$GITHUB_PATH"
 
-      - name: Configure Supabase Secrets (.env)
+      - name: Configure Supabase & AdMob Secrets (.env)
         if: steps.check-apk.outputs.use_prebuilt != 'true'
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
+          ADMOB_BANNER_AD_UNIT_ID: ${{ secrets.ADMOB_BANNER_AD_UNIT_ID }}
         run: |
-          if [ ! -f .env ] && [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_ANON_KEY" ]; then
-            printf 'SUPABASE_URL=%s\nSUPABASE_ANON_KEY=%s\n' "$SUPABASE_URL" "$SUPABASE_ANON_KEY" > .env
-            echo "Konfigurasi .env dipersiapkan dari GitHub Secrets."
-          else
-            echo "Menggunakan placeholder .env.example."
+          if [ ! -f .env ]; then
+            : > .env
+            if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_ANON_KEY" ]; then
+              printf 'SUPABASE_URL=%s\nSUPABASE_ANON_KEY=%s\n' "$SUPABASE_URL" "$SUPABASE_ANON_KEY" >> .env
+              echo "Konfigurasi Supabase .env dipersiapkan dari GitHub Secrets."
+            fi
+            if [ -n "$ADMOB_APP_ID" ]; then
+              printf 'ADMOB_APP_ID=%s\n' "$ADMOB_APP_ID" >> .env
+              echo "Konfigurasi ADMOB_APP_ID dipersiapkan dari GitHub Secrets."
+            fi
+            if [ -n "$ADMOB_BANNER_AD_UNIT_ID" ]; then
+              printf 'ADMOB_BANNER_AD_UNIT_ID=%s\n' "$ADMOB_BANNER_AD_UNIT_ID" >> .env
+              echo "Konfigurasi ADMOB_BANNER_AD_UNIT_ID dipersiapkan dari GitHub Secrets."
+            fi
+            if [ ! -s .env ]; then
+              rm -f .env
+              echo "Menggunakan nilai default .env.example."
+            fi
           fi
 
       - name: Build Debug APK

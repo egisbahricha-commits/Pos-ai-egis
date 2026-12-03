@@ -270,7 +270,7 @@ fun LoginScreen(viewModel: PosViewModel) {
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 text = if (isFirstTimeSetup)
-                                    "Daftar wajib online dengan Email & Password (Supabase) untuk mengaktifkan Demo 3 Hari. Setelah aktif, seluruh data toko berjalan 100% lokal di perangkat."
+                                    "Daftar online dengan Email & Password (Supabase) untuk membuka Mode Gratis KASLITE (dengan iklan ringan). Seluruh fitur kasir, produk, Excel & laporan terbuka penuh 100% lokal di perangkat."
                                 else
                                     "Masuk menggunakan Username & PIN lokal Anda. Data transaksi, produk, dan kas tersimpan aman 100% lokal di perangkat.",
                                 style = MaterialTheme.typography.bodyMedium.copy(
@@ -283,8 +283,8 @@ fun LoginScreen(viewModel: PosViewModel) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             BrandFeatureRow(
                                 icon = Icons.Default.VerifiedUser,
-                                title = "Daftar Online • Trial Demo 3 Hari",
-                                subtitle = "Registrasi Email & Password tercatat otomatis di pusat lisensi Supabase untuk keamanan toko Anda"
+                                title = "Mode Gratis Penuh (Dengan Iklan)",
+                                subtitle = "Semua fitur POS, Barcode & Excel terbuka gratis; donasi kapan saja untuk mode Bebas Iklan"
                             )
                             BrandFeatureRow(
                                 icon = Icons.Default.AccountBalanceWallet,
@@ -506,7 +506,7 @@ fun LoginScreen(viewModel: PosViewModel) {
                                         )
                                         Text(
                                             text = if (isFirstTimeSetup)
-                                                "Pendaftaran Online • Demo 3 Hari"
+                                                "Pendaftaran Online • Mode Gratis Penuh"
                                             else
                                                 "Data Toko Tersimpan 100% Lokal",
                                             style = MaterialTheme.typography.labelSmall.copy(
@@ -518,7 +518,7 @@ fun LoginScreen(viewModel: PosViewModel) {
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
                                     text = if (isFirstTimeSetup)
-                                        "Daftar online dengan Email & Password (Supabase) untuk mengaktifkan Demo 3 Hari KASLITE. Data produk & transaksi tersimpan 100% lokal di HP Anda."
+                                        "Daftar online dengan Email & Password (Supabase) untuk mengaktifkan KASLITE Mode Gratis (dengan iklan ringan). Semua fitur terbuka & data toko tersimpan 100% lokal di HP Anda."
                                     else
                                         "Masuk dengan Username & PIN lokal Anda. Koneksi internet hanya dibutuhkan untuk cek atau aktivasi lisensi.",
                                     style = MaterialTheme.typography.bodySmall.copy(
@@ -1134,7 +1134,7 @@ private fun AuthContentCard(
                                     text = if (isEmailVerified)
                                         verifiedEmail
                                     else
-                                        "Daftarkan Email & Password Anda ke Supabase agar lisensi Trial Demo 3 Hari & dukungan Admin Pusat aktif.",
+                                        "Daftarkan Email & Password Anda ke Supabase untuk mengaktifkan Mode Gratis KASLITE & dukungan Admin Pusat.",
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         fontSize = 11.sp,
                                         color = Slate700
@@ -1237,9 +1237,9 @@ private fun AuthContentCard(
                             ) {
                                 Text(
                                     text = when {
-                                        promoStatus.isLifetimeActiveWithSlots -> "Siap klaim Promo Gratis Selamanya"
-                                        promoStatus.isYearlyActiveWithSlots -> "Siap klaim Promo Gratis 1 Tahun"
-                                        else -> "Siap aktifkan Demo 3 Hari"
+                                        promoStatus.isLifetimeActiveWithSlots -> "Siap klaim Promo Gratis Selamanya (Bebas Iklan)"
+                                        promoStatus.isYearlyActiveWithSlots -> "Siap klaim Promo Gratis 1 Tahun (Bebas Iklan)"
+                                        else -> "Siap aktifkan KASLITE Mode Gratis"
                                     },
                                     style = MaterialTheme.typography.labelSmall.copy(color = Emerald700, fontWeight = FontWeight.Bold)
                                 )
@@ -1549,33 +1549,37 @@ private fun AuthContentCard(
 private fun LicenseStatusCard(licenseUiState: LicenseUiState, lastEmail: String) {
     val (bg, border, iconTint, icon) = when (licenseUiState.accessStatus) {
         LicenseAccessStatus.FULL_ACTIVE -> Quad(Emerald50, Emerald200, Emerald700, Icons.Default.CheckCircle)
-        LicenseAccessStatus.DEMO_ACTIVE -> Quad(Sapphire50, Sapphire200, AccentBlue, Icons.Default.VerifiedUser)
+        LicenseAccessStatus.DEMO_ACTIVE,
         LicenseAccessStatus.DEMO_EXPIRED,
+        LicenseAccessStatus.UNREGISTERED -> Quad(Sapphire50, Sapphire200, AccentBlue, Icons.Default.VerifiedUser)
         LicenseAccessStatus.SUSPENDED,
         LicenseAccessStatus.DEVICE_MISMATCH -> Quad(Rose100, Rose500.copy(alpha = 0.35f), Rose500, Icons.Default.Warning)
-        LicenseAccessStatus.UNREGISTERED -> Quad(AmberWarningBg, AmberWarningBorder, Amber500, Icons.Default.Warning)
     }
 
     val daysRemaining = ((licenseUiState.remainingMillis.coerceAtLeast(0L) + 86_399_999L) / 86_400_000L)
     val title = when (licenseUiState.accessStatus) {
         LicenseAccessStatus.FULL_ACTIVE -> if (licenseUiState.expiresAtMillis > 0L) {
-            "Lisensi Penuh Aktif • Sisa $daysRemaining hari"
+            "Lisensi Bebas Iklan Aktif • Sisa $daysRemaining hari"
         } else {
-            "Lisensi KASLITE Penuh Selamanya"
+            "Lisensi KASLITE Bebas Iklan Selamanya"
         }
-        LicenseAccessStatus.DEMO_ACTIVE -> "Mode Demo 3 Hari • Sisa $daysRemaining hari"
-        LicenseAccessStatus.DEMO_EXPIRED -> "Masa Lisensi / Demo Berakhir"
+        LicenseAccessStatus.DEMO_ACTIVE,
+        LicenseAccessStatus.DEMO_EXPIRED,
+        LicenseAccessStatus.UNREGISTERED -> "Mode Gratis • Semua Fitur Terbuka (Dengan Iklan)"
         LicenseAccessStatus.SUSPENDED -> "Lisensi Dinonaktifkan Admin Pusat"
         LicenseAccessStatus.DEVICE_MISMATCH -> "Lisensi Terikat Perangkat Lain"
-        LicenseAccessStatus.UNREGISTERED -> "Mode Lokal • Belum Sinkron Lisensi"
     }
 
     val displayEmail = licenseUiState.ownerEmail.ifBlank { lastEmail }
     val subtitle = when {
         licenseUiState.isLockedToProductOnly ->
             "Hubungi Admin Pusat ($SUPER_ADMIN_EMAIL) untuk aktivasi penuh. Menu Produk & Backup tetap terbuka."
+        licenseUiState.shouldShowAds && displayEmail.isNotBlank() ->
+            "Terdaftar: $displayEmail • Banner iklan ringan aktif (Donasi untuk Bebas Iklan)"
+        licenseUiState.shouldShowAds ->
+            "Seluruh fitur POS terbuka penuh. Donasi pengembang untuk mode Bebas Iklan."
         displayEmail.isNotBlank() ->
-            "Terdaftar: $displayEmail • Data Toko 100% Lokal"
+            "Terdaftar: $displayEmail • Data Toko 100% Lokal & Bebas Iklan"
         else ->
             "Data transaksi & stok tersimpan 100% lokal di perangkat."
     }
