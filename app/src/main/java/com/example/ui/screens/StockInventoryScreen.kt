@@ -60,6 +60,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.entity.ProductBatchEntity
 import com.example.data.entity.ProductEntity
+import com.example.data.entity.hasNonPhysicalStock
+import com.example.data.entity.isDigitalCatalogProduct
+import com.example.data.entity.isTransferService
 import com.example.ui.components.BadgeType
 import com.example.ui.components.DesignEmptyState
 import com.example.ui.components.DesignFilterChip
@@ -108,7 +111,7 @@ fun StockInventoryScreen(viewModel: PosViewModel) {
     var selectedProduct by remember { mutableStateOf<ProductEntity?>(null) }
 
     val physicalProducts = remember(products) {
-        products.filter { !it.isUnlimitedStock && !it.hasNoStock && it.productType != "DIGITAL" }
+        products.filter { !it.hasNonPhysicalStock() }
     }
     val totalAssetValue = remember(physicalProducts) {
         physicalProducts.sumOf { it.stock.coerceAtLeast(0.0) * it.purchasePrice }
@@ -270,11 +273,11 @@ private fun StockStatusTabContent(
         modifier = modifier
     ) {
         items(products, key = { it.id }) { product ->
-            val isDigital = product.isUnlimitedStock || product.hasNoStock || product.productType == "DIGITAL"
-            val isMinus = !isDigital && product.stock < 0
-            val isOut = !isDigital && product.stock == 0.0
-            val isLow = !isDigital && product.stock > 0.0 && product.stock <= product.minStock
-            val assetValue = if (isDigital) 0.0 else product.stock.coerceAtLeast(0.0) * product.purchasePrice
+            val isNonPhysical = product.hasNonPhysicalStock()
+            val isMinus = !isNonPhysical && product.stock < 0
+            val isOut = !isNonPhysical && product.stock == 0.0
+            val isLow = !isNonPhysical && product.stock > 0.0 && product.stock <= product.minStock
+            val assetValue = if (isNonPhysical) 0.0 else product.stock.coerceAtLeast(0.0) * product.purchasePrice
 
             Card(
                 shape = RoundedCornerShape(14.dp),
@@ -291,13 +294,19 @@ private fun StockStatusTabContent(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(product.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = Slate900))
                         Spacer(modifier = Modifier.height(2.dp))
+                        val isTransfer = product.isTransferService()
+                        val isDigitalCatalog = product.isDigitalCatalogProduct()
                         Text(
-                            if (isDigital) "Layanan Digital / Stok Tak Terbatas"
-                            else "Modal Rp ${formatRupiah(product.purchasePrice)} • Min ${formatStockNumber(product.minStock)} ${product.baseUnit}",
+                            when {
+                                isTransfer -> "Layanan Transfer / Tarik Tunai"
+                                isDigitalCatalog -> "Produk Digital • Modal Rp ${formatRupiah(product.purchasePrice)} • Jual Rp ${formatRupiah(product.sellingPrice)}"
+                                isNonPhysical -> "Jasa / Stok Tak Terbatas"
+                                else -> "Modal Rp ${formatRupiah(product.purchasePrice)} • Min ${formatStockNumber(product.minStock)} ${product.baseUnit}"
+                            },
                             style = MaterialTheme.typography.bodySmall.copy(color = Slate500)
                         )
                         Text(
-                            if (isDigital) "Non-stok fisik"
+                            if (isNonPhysical) "Non-stok fisik"
                             else "Nilai aset: Rp ${formatRupiah(assetValue)}",
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold, color = AccentBlue)
                         )
@@ -306,19 +315,22 @@ private fun StockStatusTabContent(
                     Column(horizontalAlignment = Alignment.End) {
                         DesignStatusBadge(
                             text = when {
-                                isDigital -> "Digital"
+                                product.isTransferService() -> "Transfer"
+                                product.isDigitalCatalogProduct() -> "Digital"
+                                isNonPhysical -> "Jasa"
                                 isMinus -> "Stok minus ${formatStockNumber(product.stock)}"
                                 isOut -> "Habis"
                                 else -> "${formatStockNumber(product.stock)} ${product.baseUnit}"
                             },
                             type = when {
-                                isDigital -> BadgeType.INFO
+                                product.isTransferService() -> BadgeType.SUCCESS
+                                product.isDigitalCatalogProduct() || isNonPhysical -> BadgeType.INFO
                                 isMinus || isOut -> BadgeType.DANGER
                                 isLow -> BadgeType.WARNING
                                 else -> BadgeType.SUCCESS
                             }
                         )
-                        if (!isDigital) {
+                        if (!isNonPhysical) {
                             Spacer(modifier = Modifier.height(4.dp))
                             TextButton(
                                 onClick = { onOpnameClick(product) },

@@ -321,14 +321,19 @@ object ProfitLossCalculator {
                 var saleDigitalFlag = false
                 items.forEach { item ->
                     val product = productsById[item.productId]
-                    val isDigitalItem = item.storeAdminFee > 0.0 ||
+                    val isTransferItem = item.storeAdminFee > 0.0 ||
                         (item.serviceNominal != null && item.serviceNominal > 0.0) ||
-                        product?.productType == "DIGITAL"
+                        product?.let {
+                            it.productType.equals("TRANSFER", ignoreCase = true) ||
+                                (it.productType.equals("DIGITAL", ignoreCase = true) &&
+                                    (it.isFlexiblePrice || it.adminTierGroupId != null || (it.sellingPrice <= 0.0 && it.purchasePrice <= 0.0)))
+                        } == true
+                    val isDigitalItem = isTransferItem || product?.productType.equals("DIGITAL", ignoreCase = true)
                     val itemCost = when {
                         item.purchasePriceSnapshot > 0.0 -> item.purchasePriceSnapshot * item.quantity
                         item.serviceNominal != null && item.serviceNominal > 0.0 -> item.serviceNominal
                         product != null && product.purchasePrice > 0.0 -> product.purchasePrice * item.quantity
-                        isDigitalItem -> item.subtotal
+                        isTransferItem -> item.subtotal
                         else -> item.subtotal * 0.72
                     }
                     totalCogs += itemCost
@@ -358,7 +363,10 @@ object ProfitLossCalculator {
                 if (saleDiscounts > 0.0) {
                     val hasPhysicalItems = items.any { item ->
                         val p = productsById[item.productId]
-                        !(item.storeAdminFee > 0.0 || (item.serviceNominal != null && item.serviceNominal > 0.0) || p?.productType == "DIGITAL")
+                        !(item.storeAdminFee > 0.0 ||
+                            (item.serviceNominal != null && item.serviceNominal > 0.0) ||
+                            p?.productType.equals("DIGITAL", ignoreCase = true) ||
+                            p?.productType.equals("TRANSFER", ignoreCase = true))
                     }
                     when {
                         hasPhysicalItems && !saleDigitalFlag -> physicalGrossProfit -= saleDiscounts

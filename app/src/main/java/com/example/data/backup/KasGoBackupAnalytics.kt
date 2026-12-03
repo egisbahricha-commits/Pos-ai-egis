@@ -79,7 +79,7 @@ object KasGoBackupAnalytics {
         val totalReceivable = customers.sumOf { it.totalReceivable }
         val totalDebt = suppliers.sumOf { it.totalDebt }
         val activePhysical = products.filter {
-            it.isActive && !it.hasNoStock && !it.isUnlimitedStock && it.productType != "DIGITAL" && it.stock > 0.0
+            it.isActive && !it.hasNoStock && !it.isUnlimitedStock && it.productType != "DIGITAL" && it.productType != "TRANSFER" && it.stock > 0.0
         }
         val totalStockCost = activePhysical.sumOf { it.stock * it.purchasePrice }
         val totalStockRetail = activePhysical.sumOf { it.stock * it.sellingPrice }
@@ -183,10 +183,12 @@ object KasGoBackupAnalytics {
                 var saleDigitalFlag = false
                 items.forEach { item ->
                     val product = productsById[item.productId]
-                    val isDigitalItem = item.storeAdminFee > 0.0 ||
+                    val isTransferItem = item.storeAdminFee > 0.0 ||
                         (item.serviceNominal != null && item.serviceNominal > 0.0) ||
-                        product?.productType == "DIGITAL"
-                    val itemCost = resolveItemCost(item, product, isDigitalItem)
+                        product?.productType == "TRANSFER" ||
+                        (product?.productType == "DIGITAL" && (product.isFlexiblePrice || product.adminTierGroupId != null || (product.sellingPrice <= 0.0 && product.purchasePrice <= 0.0)))
+                    val isDigitalItem = isTransferItem || product?.productType == "DIGITAL"
+                    val itemCost = resolveItemCost(item, product, isTransferItem)
                     totalCogs += itemCost
 
                     if (isDigitalItem) {
@@ -213,7 +215,7 @@ object KasGoBackupAnalytics {
                 if (saleDiscounts > 0.0) {
                     val hasPhysicalItems = items.any { item ->
                         val p = productsById[item.productId]
-                        !(item.storeAdminFee > 0.0 || (item.serviceNominal != null && item.serviceNominal > 0.0) || p?.productType == "DIGITAL")
+                        !(item.storeAdminFee > 0.0 || (item.serviceNominal != null && item.serviceNominal > 0.0) || p?.productType == "DIGITAL" || p?.productType == "TRANSFER")
                     }
                     when {
                         hasPhysicalItems && !saleDigitalFlag -> physicalGrossProfit -= saleDiscounts
@@ -305,10 +307,11 @@ object KasGoBackupAnalytics {
             if (completedSaleIds.isNotEmpty() && !completedSaleIds.contains(item.saleId)) return@forEach
             val product = productsById[item.productId]
             val key = item.productName.ifBlank { product?.name ?: "Produk #${item.productId}" }
-            val isDigital = item.storeAdminFee > 0.0 ||
+            val isTransfer = item.storeAdminFee > 0.0 ||
                 (item.serviceNominal != null && item.serviceNominal > 0.0) ||
-                product?.productType == "DIGITAL"
-            val cost = resolveItemCost(item, product, isDigital)
+                product?.productType == "TRANSFER"
+            val isDigital = isTransfer || product?.productType == "DIGITAL"
+            val cost = resolveItemCost(item, product, isTransfer)
             val acc = map.getOrPut(key) { Acc() }
             acc.qty += item.quantity
             acc.rev += item.subtotal + item.storeAdminFee

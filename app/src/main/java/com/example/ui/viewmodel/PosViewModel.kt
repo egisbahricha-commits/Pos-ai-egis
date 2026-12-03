@@ -248,10 +248,13 @@ fun validateManualProductInput(
     editingProductId: Long? = null,
     existingProducts: List<ProductEntity> = emptyList(),
     isDigital: Boolean = false,
-    isFlexiblePrice: Boolean = false
+    isFlexiblePrice: Boolean = false,
+    productType: String = if (isDigital) "DIGITAL" else "FISIK"
 ): ManualProductValidation {
     val cleanName = name.trim()
     val nameErr = if (cleanName.isEmpty()) "Nama produk wajib diisi" else null
+    val isTransfer = productType.equals("TRANSFER", ignoreCase = true)
+    val isNonPhysical = isDigital || isTransfer || productType.equals("DIGITAL", ignoreCase = true)
 
     val parsedPrice = sellingPriceText.trim().replace(',', '.').toDoubleOrNull()
     val priceErr = when {
@@ -260,13 +263,13 @@ fun validateManualProductInput(
                 "Nominal default tidak valid"
             } else null
         }
-        sellingPriceText.isBlank() -> if (isDigital) "Nominal layanan wajib diisi (atau aktifkan fleksibel)" else "Harga jual wajib diisi"
+        sellingPriceText.isBlank() -> if (isTransfer) "Nominal layanan wajib diisi (atau aktifkan fleksibel)" else "Harga jual wajib diisi"
         parsedPrice == null || parsedPrice < 0.0 -> "Harga jual tidak valid"
         else -> null
     }
 
     val parsedStock = stockText.trim().replace(',', '.').toDoubleOrNull()
-    val stockErr = if (isDigital) {
+    val stockErr = if (isNonPhysical) {
         null
     } else {
         when {
@@ -332,7 +335,7 @@ fun resolveBarcodeToCartMatch(
     val productConversions = conversions.filter { it.productId == matchedProduct.id }
     val activeVariants = variants.filter { it.productId == matchedProduct.id && it.isActive }
     return if ((matchedProduct.hasVariants && activeVariants.isNotEmpty()) ||
-        matchedProduct.productType == "DIGITAL" ||
+        matchedProduct.isTransferService() ||
         matchedProduct.isFlexiblePrice ||
         productConversions.isNotEmpty()
     ) {
@@ -1917,8 +1920,8 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val current = _cart.value.toMutableList()
         val targetVariantId = variant?.id
-        val isDigitalProduct = product.productType == "DIGITAL"
-        val allowMerge = customPrice == null && !isDigitalProduct && !product.isFlexiblePrice
+        val isTransferService = product.isTransferService()
+        val allowMerge = customPrice == null && !isTransferService && !product.isFlexiblePrice
         val index = if (allowMerge) {
             current.indexOfFirst {
                 it.productId == product.id &&
@@ -1942,7 +1945,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
             )
         } else {
             val (resolvedPrice, source) = when {
-                customPrice != null -> customPrice to if (product.isFlexiblePrice || isDigitalProduct) "fleksibel" else "manual"
+                customPrice != null -> customPrice to if (product.isFlexiblePrice || isTransferService) "fleksibel" else "manual"
                 else -> resolvePriceAndSource(product.id, unitName, multiplier, 1.0, baseSellingPrice)
             }
             current.add(
@@ -1957,7 +1960,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                     variantId = variant?.id,
                     variantName = variant?.name ?: "",
                     priceSource = source,
-                    serviceNominal = if (isDigitalProduct) resolvedPrice else null,
+                    serviceNominal = if (isTransferService) resolvedPrice else null,
                     storeAdminFee = storeAdminFee,
                     providerAdminFee = providerAdminFee,
                     agentCommission = agentCommission,
@@ -2048,14 +2051,14 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
         if (index >= 0) {
             val item = current[index]
             val ratio = if (item.quantity > 0.0) newQty / item.quantity else 1.0
-            val isDigitalItem = baseProduct?.productType == "DIGITAL" || item.serviceNominal != null
+            val isTransferItem = baseProduct?.isTransferService() == true || item.serviceNominal != null || item.storeAdminFee > 0.0
             if (item.bundleId != null || item.priceSource == "fleksibel" || item.priceSource == "manual") {
                 current[index] = item.copy(
                     quantity = newQty,
-                    serviceNominal = if (isDigitalItem) item.unitPrice * newQty else item.serviceNominal,
-                    storeAdminFee = if (isDigitalItem) item.storeAdminFee * ratio else item.storeAdminFee,
-                    providerAdminFee = if (isDigitalItem) item.providerAdminFee * ratio else item.providerAdminFee,
-                    agentCommission = if (isDigitalItem) item.agentCommission * ratio else item.agentCommission
+                    serviceNominal = if (isTransferItem) item.unitPrice * newQty else item.serviceNominal,
+                    storeAdminFee = if (isTransferItem) item.storeAdminFee * ratio else item.storeAdminFee,
+                    providerAdminFee = if (isTransferItem) item.providerAdminFee * ratio else item.providerAdminFee,
+                    agentCommission = if (isTransferItem) item.agentCommission * ratio else item.agentCommission
                 )
             } else {
                 val variantPrice = item.variantId?.let { vid -> productVariants.value.find { it.id == vid }?.sellingPrice }
@@ -2065,10 +2068,10 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                     quantity = newQty,
                     unitPrice = updatedUnitPrice,
                     priceSource = source,
-                    serviceNominal = if (isDigitalItem) updatedUnitPrice * newQty else item.serviceNominal,
-                    storeAdminFee = if (isDigitalItem) item.storeAdminFee * ratio else item.storeAdminFee,
-                    providerAdminFee = if (isDigitalItem) item.providerAdminFee * ratio else item.providerAdminFee,
-                    agentCommission = if (isDigitalItem) item.agentCommission * ratio else item.agentCommission
+                    serviceNominal = if (isTransferItem) updatedUnitPrice * newQty else item.serviceNominal,
+                    storeAdminFee = if (isTransferItem) item.storeAdminFee * ratio else item.storeAdminFee,
+                    providerAdminFee = if (isTransferItem) item.providerAdminFee * ratio else item.providerAdminFee,
+                    agentCommission = if (isTransferItem) item.agentCommission * ratio else item.agentCommission
                 )
             }
             _cart.value = current
@@ -2157,7 +2160,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
             }
             is BarcodeLookupOutcome.AddedProduct -> {
                 val product = outcome.product
-                if (product.productType == "DIGITAL" && product.adminTierGroupId != null) {
+                if (product.isTransferService() && product.adminTierGroupId != null) {
                     val tierSvc = adminTiers.value.find { it.service.id == product.adminTierGroupId }
                     val calc = TierPricingResolver.calculate(tierSvc, product.sellingPrice)
                     addToCart(
@@ -2657,20 +2660,38 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
         baseUnit: String,
         allowDecimalQty: Boolean,
         isDigital: Boolean = existingProduct?.productType == "DIGITAL",
-        isFlexiblePrice: Boolean = existingProduct?.isFlexiblePrice ?: isDigital,
+        isFlexiblePrice: Boolean = existingProduct?.isFlexiblePrice ?: (existingProduct?.isTransferService() == true),
         adminTierGroupId: Long? = existingProduct?.adminTierGroupId,
         serviceCashAccountId: Long? = existingProduct?.serviceCashAccountId,
-        serviceDirection: String = existingProduct?.serviceDirection ?: "SETOR"
+        serviceDirection: String = existingProduct?.serviceDirection ?: "SETOR",
+        productType: String = if (isDigital) "DIGITAL" else "FISIK"
     ) {
         val cleanName = name.trim()
         if (cleanName.isBlank() || sellingPrice < 0.0) return
 
-        val cleanCategory = category.trim().ifBlank { if (isDigital) "Layanan Digital" else "Umum" }
-        val cleanUnit = baseUnit.trim().ifBlank { if (isDigital) "transaksi" else "pcs" }
+        val effectiveType = when {
+            productType.equals("TRANSFER", ignoreCase = true) -> "TRANSFER"
+            productType.equals("DIGITAL", ignoreCase = true) || isDigital -> "DIGITAL"
+            else -> "FISIK"
+        }
+        val isTransfer = effectiveType == "TRANSFER"
+        val isDigitalCatalog = effectiveType == "DIGITAL"
+        val isNonPhysical = isTransfer || isDigitalCatalog
+
+        val cleanCategory = category.trim().ifBlank {
+            when {
+                isTransfer -> "Layanan Transfer"
+                isDigitalCatalog -> "Produk Digital"
+                else -> "Umum"
+            }
+        }
+        val cleanUnit = baseUnit.trim().ifBlank {
+            if (isTransfer) "transaksi" else "pcs"
+        }
         val cleanBarcode = barcode.trim()
-        val effectiveStock = if (isDigital) 999.0 else stock
-        val effectiveMinStock = if (isDigital) 0.0 else minStock.coerceAtLeast(0.0)
-        val effectiveType = if (isDigital) "DIGITAL" else "FISIK"
+        val effectiveStock = if (isNonPhysical) 999.0 else stock
+        val effectiveMinStock = if (isNonPhysical) 0.0 else minStock.coerceAtLeast(0.0)
+        val effectivePurchasePrice = if (isTransfer && isFlexiblePrice) 0.0 else purchasePrice.coerceAtLeast(0.0)
 
         viewModelScope.launch {
             if (existingProduct == null) {
@@ -2679,46 +2700,46 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                     barcode = cleanBarcode,
                     category = cleanCategory,
                     baseUnit = cleanUnit,
-                    purchasePrice = if (isDigital && isFlexiblePrice) 0.0 else purchasePrice.coerceAtLeast(0.0),
+                    purchasePrice = effectivePurchasePrice,
                     sellingPrice = sellingPrice.coerceAtLeast(0.0),
                     stock = effectiveStock,
                     minStock = effectiveMinStock,
                     productType = effectiveType,
-                    isUnlimitedStock = isDigital,
-                    hasNoStock = isDigital,
+                    isUnlimitedStock = isNonPhysical,
+                    hasNoStock = isNonPhysical,
                     isFlexiblePrice = isFlexiblePrice,
-                    allowDecimalQty = if (isDigital) false else allowDecimalQty,
-                    adminTierGroupId = if (isDigital) adminTierGroupId else null,
-                    serviceCashAccountId = if (isDigital) serviceCashAccountId else null,
-                    serviceDirection = if (isDigital) serviceDirection else "SETOR",
+                    allowDecimalQty = if (isNonPhysical) false else allowDecimalQty,
+                    adminTierGroupId = if (isTransfer) adminTierGroupId else null,
+                    serviceCashAccountId = if (isNonPhysical) serviceCashAccountId else null,
+                    serviceDirection = if (isTransfer) serviceDirection else "SETOR",
                     isActive = true
                 )
                 repository.insertProduct(created)
-                _userMessage.value = if (isDigital) {
-                    "Layanan digital \"$cleanName\" disimpan ke database"
-                } else {
-                    "Produk \"$cleanName\" disimpan ke database"
+                _userMessage.value = when {
+                    isTransfer -> "Layanan transfer \"$cleanName\" disimpan ke database"
+                    isDigitalCatalog -> "Produk digital \"$cleanName\" disimpan ke database"
+                    else -> "Produk \"$cleanName\" disimpan ke database"
                 }
             } else {
-                val stockChanged = !isDigital && existingProduct.stock != effectiveStock
-                val preservePhysicalNoStock = !isDigital && existingProduct.productType != "DIGITAL" && existingProduct.hasNoStock
+                val stockChanged = !isNonPhysical && existingProduct.stock != effectiveStock
+                val preservePhysicalNoStock = !isNonPhysical && !existingProduct.isTransferService() && !existingProduct.isDigitalCatalogProduct() && existingProduct.hasNoStock
                 val updated = existingProduct.copy(
                     name = cleanName,
                     barcode = cleanBarcode,
                     category = cleanCategory,
                     baseUnit = cleanUnit,
-                    purchasePrice = if (isDigital && isFlexiblePrice) 0.0 else purchasePrice.coerceAtLeast(0.0),
+                    purchasePrice = effectivePurchasePrice,
                     sellingPrice = sellingPrice.coerceAtLeast(0.0),
                     stock = effectiveStock,
                     minStock = effectiveMinStock,
                     productType = effectiveType,
-                    isUnlimitedStock = isDigital || preservePhysicalNoStock,
-                    hasNoStock = isDigital || preservePhysicalNoStock,
+                    isUnlimitedStock = isNonPhysical || preservePhysicalNoStock,
+                    hasNoStock = isNonPhysical || preservePhysicalNoStock,
                     isFlexiblePrice = isFlexiblePrice,
-                    allowDecimalQty = if (isDigital) false else allowDecimalQty,
-                    adminTierGroupId = if (isDigital) adminTierGroupId else null,
-                    serviceCashAccountId = if (isDigital) serviceCashAccountId else null,
-                    serviceDirection = if (isDigital) serviceDirection else "SETOR"
+                    allowDecimalQty = if (isNonPhysical) false else allowDecimalQty,
+                    adminTierGroupId = if (isTransfer) adminTierGroupId else null,
+                    serviceCashAccountId = if (isNonPhysical) serviceCashAccountId else null,
+                    serviceDirection = if (isTransfer) serviceDirection else "SETOR"
                 )
                 repository.updateProduct(updated)
                 if (stockChanged) {
@@ -2729,10 +2750,10 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                         user = _activeUserName.value
                     )
                 }
-                _userMessage.value = if (isDigital) {
-                    "Layanan digital \"$cleanName\" berhasil diperbarui"
-                } else {
-                    "Produk \"$cleanName\" berhasil diperbarui"
+                _userMessage.value = when {
+                    isTransfer -> "Layanan transfer \"$cleanName\" berhasil diperbarui"
+                    isDigitalCatalog -> "Produk digital \"$cleanName\" berhasil diperbarui"
+                    else -> "Produk \"$cleanName\" berhasil diperbarui"
                 }
             }
         }
@@ -2760,15 +2781,16 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
         digitalTierRanges: List<AdminTierRangeEntity>? = null
     ) {
         viewModelScope.launch {
+            val isTransferProduct = product.isTransferService()
             var resolvedTierGroupId = product.adminTierGroupId
-            if (product.productType == "DIGITAL" && digitalTierRanges != null) {
+            if (isTransferProduct && digitalTierRanges != null) {
                 if (resolvedTierGroupId != null) {
                     repository.replaceAdminTierRanges(resolvedTierGroupId, digitalTierRanges)
                 } else if (digitalTierRanges.isNotEmpty()) {
                     val code = product.name.trim().uppercase(Locale.ROOT)
                         .replace(Regex("[^A-Z0-9]+"), "_")
                         .trim('_')
-                        .ifBlank { "DIGITAL_SERVICE" }
+                        .ifBlank { "TRANSFER_SERVICE" }
                     val newServiceId = repository.insertAdminTierService(
                         AdminTierServiceEntity(
                             serviceName = product.name.trim(),
@@ -2783,7 +2805,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
 
             val finalProduct = product.copy(
                 hasVariants = variants.isNotEmpty(),
-                adminTierGroupId = if (product.productType == "DIGITAL") resolvedTierGroupId else null
+                adminTierGroupId = if (isTransferProduct) resolvedTierGroupId else null
             )
             val savedId = if (finalProduct.id == 0L) {
                 repository.insertProduct(finalProduct)

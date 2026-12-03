@@ -238,7 +238,7 @@ class PosRepository(private val db: GeraiUnaDatabase) {
                 if (!isPreOrder) {
                     bItems.forEach { bItem ->
                         val p = productDao.getProductById(bItem.productId)
-                        if (p != null && !p.hasNoStock && !p.isUnlimitedStock) {
+                        if (p != null && !p.hasNonPhysicalStock()) {
                             val deduct = bItem.qty * cartItem.quantity
                             val oldStock = p.stock
                             val newStock = oldStock - deduct // negative stock allowed per schema.sql
@@ -264,7 +264,7 @@ class PosRepository(private val db: GeraiUnaDatabase) {
             } else {
                 val product = productDao.getProductById(cartItem.productId)
                 val baseUnitsToDeduct = cartItem.quantity * cartItem.multiplier
-                if (!isPreOrder && product != null && !product.hasNoStock && !product.isUnlimitedStock) {
+                if (!isPreOrder && product != null && !product.hasNonPhysicalStock()) {
                     if (cartItem.variantId != null) {
                         val variant = extDao.getVariantById(cartItem.variantId)
                         if (variant != null) {
@@ -292,74 +292,104 @@ class PosRepository(private val db: GeraiUnaDatabase) {
                     )
                 }
 
-                // Digital service Multi Kas account balance adjustments (SETOR vs TARIK)
-                val svcAccountId = cartItem.serviceCashAccountId ?: product?.serviceCashAccountId ?: cashAccountId
-                val svcDir = cartItem.serviceDirection.ifBlank { product?.serviceDirection ?: "SETOR" }
-                val nominal = cartItem.serviceNominal ?: if (product?.productType == "DIGITAL") cartItem.unitPrice * cartItem.quantity else 0.0
-                if (!isPreOrder && svcAccountId != null && (nominal > 0 || cartItem.providerAdminFee > 0 || cartItem.agentCommission > 0) && product?.productType == "DIGITAL") {
-                    val acc = cashAccountDao.getCashAccountById(svcAccountId)
-                    if (acc != null) {
-                        var delta = 0.0
-                        if (svcDir.equals("TARIK", ignoreCase = true)) {
-                            delta += nominal
-                            extDao.insertCashMutation(
-                                CashMutationEntity(
-                                    cashAccountId = acc.id,
-                                    accountName = acc.accountName,
-                                    amount = nominal,
-                                    mutationType = "layanan",
-                                    refType = "transaksi",
-                                    refId = invoiceNum,
-                                    notes = "Tarik Tunai ${cartItem.productName}",
-                                    timestamp = now
+                // Transfer/Tarik Tunai vs Digital Catalog (Deposit Pulsa/Modal) Multi Kas adjustments
+                val isTransferServiceItem = product?.isTransferService() == true ||
+                    (cartItem.serviceNominal != null && cartItem.serviceNominal > 0.0) ||
+                    cartItem.storeAdminFee > 0.0 ||
+                    cartItem.providerAdminFee > 0.0 ||
+                    cartItem.agentCommission > 0.0
+                if (!isPreOrder && isTransferServiceItem) {
+                    val svcAccountId = cartItem.serviceCashAccountId ?: product?.serviceCashAccountId ?: cashAccountId
+                    val svcDir = cartItem.serviceDirection.ifBlank { product?.serviceDirection ?: "SETOR" }
+                    val nominal = cartItem.serviceNominal ?: (cartItem.unitPrice * cartItem.quantity)
+                    if (svcAccountId != null && (nominal > 0 || cartItem.providerAdminFee > 0 || cartItem.agentCommission > 0)) {
+                        val acc = cashAccountDao.getCashAccountById(svcAccountId)
+                        if (acc != null) {
+                            var delta = 0.0
+                            if (nominal > 0.0) {
+                                if (svcDir.equals("TARIK", ignoreCase = true)) {
+                                    delta += nominal
+                                    extDao.insertCashMutation(
+                                        CashMutationEntity(
+                                            cashAccountId = acc.id,
+                                            accountName = acc.accountName,
+                                            amount = nominal,
+                                            mutationType = "layanan",
+                                            refType = "transaksi",
+                                            refId = invoiceNum,
+                                            notes = "Tarik Tunai ${cartItem.productName}",
+                                            timestamp = now
+                                        )
+                                    )
+                                } else {
+                                    delta -= nominal
+                                    extDao.insertCashMutation(
+                                        CashMutationEntity(
+                                            cashAccountId = acc.id,
+                                            accountName = acc.accountName,
+                                            amount = -nominal,
+                                            mutationType = "layanan",
+                                            refType = "transaksi",
+                                            refId = invoiceNum,
+                                            notes = "Layanan Setor ${cartItem.productName}",
+                                            timestamp = now
+                                        )
+                                    )
+                                }
+                            }
+                            if (cartItem.providerAdminFee > 0) {
+                                delta -= cartItem.providerAdminFee
+                                extDao.insertCashMutation(
+                                    CashMutationEntity(
+                                        cashAccountId = acc.id,
+                                        accountName = acc.accountName,
+                                        amount = -cartItem.providerAdminFee,
+                                        mutationType = "admin_penyedia",
+                                        refType = "transaksi",
+                                        refId = invoiceNum,
+                                        notes = "Admin penyedia ${cartItem.productName}",
+                                        timestamp = now
+                                    )
                                 )
-                            )
-                        } else {
-                            delta -= nominal
+                            }
+                            if (cartItem.agentCommission > 0) {
+                                delta += cartItem.agentCommission
+                                extDao.insertCashMutation(
+                                    CashMutationEntity(
+                                        cashAccountId = acc.id,
+                                        accountName = acc.accountName,
+                                        amount = cartItem.agentCommission,
+                                        mutationType = "fee",
+                                        refType = "transaksi",
+                                        refId = invoiceNum,
+                                        notes = "Komisi/Fee agen ${cartItem.productName}",
+                                        timestamp = now
+                                    )
+                                )
+                            }
+                            cashAccountDao.updateBalance(acc.id, acc.balance + delta)
+                        }
+                    }
+                } else if (!isPreOrder && product?.isDigitalCatalogProduct() == true) {
+                    val depositAccountId = cartItem.serviceCashAccountId ?: product.serviceCashAccountId
+                    val modalCost = product.purchasePrice * cartItem.multiplier * cartItem.quantity
+                    if (depositAccountId != null && modalCost > 0.0) {
+                        val depositAcc = cashAccountDao.getCashAccountById(depositAccountId)
+                        if (depositAcc != null) {
+                            cashAccountDao.updateBalance(depositAcc.id, depositAcc.balance - modalCost)
                             extDao.insertCashMutation(
                                 CashMutationEntity(
-                                    cashAccountId = acc.id,
-                                    accountName = acc.accountName,
-                                    amount = -nominal,
-                                    mutationType = "layanan",
+                                    cashAccountId = depositAcc.id,
+                                    accountName = depositAcc.accountName,
+                                    amount = -modalCost,
+                                    mutationType = "modal_digital",
                                     refType = "transaksi",
                                     refId = invoiceNum,
-                                    notes = "Layanan Setor ${cartItem.productName}",
+                                    notes = "Modal produk digital ${cartItem.productName}",
                                     timestamp = now
                                 )
                             )
                         }
-                        if (cartItem.providerAdminFee > 0) {
-                            delta -= cartItem.providerAdminFee
-                            extDao.insertCashMutation(
-                                CashMutationEntity(
-                                    cashAccountId = acc.id,
-                                    accountName = acc.accountName,
-                                    amount = -cartItem.providerAdminFee,
-                                    mutationType = "admin_penyedia",
-                                    refType = "transaksi",
-                                    refId = invoiceNum,
-                                    notes = "Admin penyedia ${cartItem.productName}",
-                                    timestamp = now
-                                )
-                            )
-                        }
-                        if (cartItem.agentCommission > 0) {
-                            delta += cartItem.agentCommission
-                            extDao.insertCashMutation(
-                                CashMutationEntity(
-                                    cashAccountId = acc.id,
-                                    accountName = acc.accountName,
-                                    amount = cartItem.agentCommission,
-                                    mutationType = "fee",
-                                    refType = "transaksi",
-                                    refId = invoiceNum,
-                                    notes = "Komisi/Fee agen ${cartItem.productName}",
-                                    timestamp = now
-                                )
-                            )
-                        }
-                        cashAccountDao.updateBalance(acc.id, acc.balance + delta)
                     }
                 }
             }
@@ -536,7 +566,7 @@ class PosRepository(private val db: GeraiUnaDatabase) {
                     val bItems = extDao.getItemsForBundle(-item.productId)
                     for (bItem in bItems) {
                         val bp = productDao.getProductById(bItem.productId)
-                        if (bp != null && !bp.hasNoStock && !bp.isUnlimitedStock) {
+                        if (bp != null && !bp.hasNonPhysicalStock()) {
                             val deduct = bItem.qty * item.quantity
                             val oldStock = bp.stock
                             val newStock = oldStock - deduct
@@ -561,7 +591,7 @@ class PosRepository(private val db: GeraiUnaDatabase) {
                     continue
                 }
                 val p = productDao.getProductById(item.productId)
-                if (p != null && !p.hasNoStock && !p.isUnlimitedStock) {
+                if (p != null && !p.hasNonPhysicalStock()) {
                     val conversions = productDao.getConversionsList(p.id)
                     val mul = if (item.unit.equals(p.baseUnit, ignoreCase = true)) {
                         1.0
@@ -687,7 +717,7 @@ class PosRepository(private val db: GeraiUnaDatabase) {
                         val bItems = extDao.getItemsForBundle(-item.productId)
                         for (bItem in bItems) {
                             val bp = productDao.getProductById(bItem.productId)
-                            if (bp != null && !bp.hasNoStock && !bp.isUnlimitedStock) {
+                            if (bp != null && !bp.hasNonPhysicalStock()) {
                                 val restored = bItem.qty * item.quantity
                                 val oldStock = bp.stock
                                 val newStock = oldStock + restored
@@ -713,7 +743,7 @@ class PosRepository(private val db: GeraiUnaDatabase) {
                     }
 
                     val product = productDao.getProductById(item.productId)
-                    if (product != null && !product.hasNoStock && !product.isUnlimitedStock) {
+                    if (product != null && !product.hasNonPhysicalStock()) {
                         val conversions = productDao.getConversionsList(product.id)
                         val mul = if (item.unit.equals(product.baseUnit, ignoreCase = true)) {
                             1.0
@@ -831,32 +861,54 @@ class PosRepository(private val db: GeraiUnaDatabase) {
                     }
                 }
 
-                // Reverse digital service cash mutations & balances if any
+                // Reverse Transfer/Tarik Tunai or Digital Catalog (Deposit) cash mutations & balances if any
                 for (item in items) {
                     if (item.productId < 0L) continue
                     val product = productDao.getProductById(item.productId)
-                    val isDigital = product?.productType == "DIGITAL" || (item.serviceNominal != null && item.serviceNominal > 0.0)
-                    if (!isDigital) continue
-                    val svcAccountId = product?.serviceCashAccountId ?: sale.cashAccountId ?: continue
-                    val svcAcc = cashAccountDao.getCashAccountById(svcAccountId) ?: continue
-                    val svcDir = product?.serviceDirection ?: "SETOR"
-                    val nominal = item.serviceNominal ?: 0.0
-                    val reverseNominalDelta = if (svcDir.equals("TARIK", ignoreCase = true)) -nominal else nominal
-                    val totalDelta = reverseNominalDelta + item.providerAdminFee - item.agentCommission
-                    if (totalDelta != 0.0) {
-                        cashAccountDao.updateBalance(svcAcc.id, svcAcc.balance + totalDelta)
-                        extDao.insertCashMutation(
-                            CashMutationEntity(
-                                cashAccountId = svcAcc.id,
-                                accountName = svcAcc.accountName,
-                                amount = totalDelta,
-                                mutationType = "retur",
-                                refType = "transaksi",
-                                refId = sale.invoiceNumber,
-                                notes = "Retur layanan ${item.productName}: $reason",
-                                timestamp = now
+                    val isTransfer = product?.isTransferService() == true || (item.serviceNominal != null && item.serviceNominal > 0.0) || item.storeAdminFee > 0.0 || item.providerAdminFee > 0.0 || item.agentCommission > 0.0
+                    if (isTransfer) {
+                        val svcAccountId = product?.serviceCashAccountId ?: sale.cashAccountId ?: continue
+                        val svcAcc = cashAccountDao.getCashAccountById(svcAccountId) ?: continue
+                        val svcDir = product?.serviceDirection ?: "SETOR"
+                        val nominal = item.serviceNominal ?: 0.0
+                        val reverseNominalDelta = if (svcDir.equals("TARIK", ignoreCase = true)) -nominal else nominal
+                        val totalDelta = reverseNominalDelta + item.providerAdminFee - item.agentCommission
+                        if (totalDelta != 0.0) {
+                            cashAccountDao.updateBalance(svcAcc.id, svcAcc.balance + totalDelta)
+                            extDao.insertCashMutation(
+                                CashMutationEntity(
+                                    cashAccountId = svcAcc.id,
+                                    accountName = svcAcc.accountName,
+                                    amount = totalDelta,
+                                    mutationType = "retur",
+                                    refType = "transaksi",
+                                    refId = sale.invoiceNumber,
+                                    notes = "Retur layanan ${item.productName}: $reason",
+                                    timestamp = now
+                                )
                             )
-                        )
+                        }
+                    } else if (product?.isDigitalCatalogProduct() == true && product.serviceCashAccountId != null) {
+                        val modalUnit = if (item.purchasePriceSnapshot > 0.0) item.purchasePriceSnapshot else product.purchasePrice
+                        val refundModal = modalUnit * item.quantity
+                        if (refundModal > 0.0) {
+                            val depositAcc = cashAccountDao.getCashAccountById(product.serviceCashAccountId)
+                            if (depositAcc != null) {
+                                cashAccountDao.updateBalance(depositAcc.id, depositAcc.balance + refundModal)
+                                extDao.insertCashMutation(
+                                    CashMutationEntity(
+                                        cashAccountId = depositAcc.id,
+                                        accountName = depositAcc.accountName,
+                                        amount = refundModal,
+                                        mutationType = "retur",
+                                        refType = "transaksi",
+                                        refId = sale.invoiceNumber,
+                                        notes = "Retur modal produk digital ${item.productName}: $reason",
+                                        timestamp = now
+                                    )
+                                )
+                            }
+                        }
                     }
                 }
 

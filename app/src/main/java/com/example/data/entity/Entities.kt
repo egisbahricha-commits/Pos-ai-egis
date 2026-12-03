@@ -23,7 +23,7 @@ data class ProductEntity(
     val minStock: Double = 5.0,
     val brand: String = "",
     val isActive: Boolean = true,
-    val productType: String = "FISIK", // "FISIK", "DIGITAL" (PPOB, pulsa, token, tagihan)
+    val productType: String = "FISIK", // "FISIK", "DIGITAL" (pulsa, token, kuota, voucher), "TRANSFER" (transfer bank, tarik tunai, tagihan berjenjang)
     val isUnlimitedStock: Boolean = false,
     val isFlexiblePrice: Boolean = false, // Harga diisi fleksibel saat transaksi di kasir
     val hasNoStock: Boolean = false, // Saklar tanpa stok (jasa)
@@ -41,6 +41,34 @@ data class ProductEntity(
     val serviceDirection: String = "SETOR", // "SETOR" (saldo layanan turun) atau "TARIK" (saldo layanan naik)
     val imageUri: String = ""
 )
+
+/**
+ * Layanan Transfer / Tarik Tunai / BRILink / PPOB Berjenjang.
+ * Memakai dialog input nominal di kasir, arah Setor/Tarik, dan tabel tarif admin berjenjang.
+ * Produk lama bertipe "DIGITAL" yang fleksibel, tertaut grup tarif admin, atau bernominal Rp 0
+ * otomatis tetap dikenali sebagai layanan transfer demi kompatibilitas mundur.
+ */
+fun ProductEntity.isTransferService(): Boolean =
+    productType.equals("TRANSFER", ignoreCase = true) ||
+        (productType.equals("DIGITAL", ignoreCase = true) &&
+            (isFlexiblePrice || adminTierGroupId != null || (sellingPrice <= 0.0 && purchasePrice <= 0.0)))
+
+/**
+ * Produk Digital berkatalog (Pulsa, Paket Data, Token PLN, Voucher Game).
+ * Sistemnya mirip produk fisik (punya Harga Modal & Harga Jual, langsung masuk keranjang 1-ketuk),
+ * namun tanpa stok fisik dan opsional menautkan Akun Deposit untuk pemotongan modal otomatis.
+ */
+fun ProductEntity.isDigitalCatalogProduct(): Boolean =
+    productType.equals("DIGITAL", ignoreCase = true) && !isTransferService()
+
+/**
+ * True untuk semua item non-stok fisik: Produk Digital, Layanan Transfer, maupun Jasa tanpa stok.
+ */
+fun ProductEntity.hasNonPhysicalStock(): Boolean =
+    productType.equals("DIGITAL", ignoreCase = true) ||
+        productType.equals("TRANSFER", ignoreCase = true) ||
+        isUnlimitedStock ||
+        hasNoStock
 
 @Entity(tableName = "categories")
 data class CategoryEntity(

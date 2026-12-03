@@ -35,7 +35,7 @@ interface ProductDao {
     @Query("SELECT * FROM products WHERE name LIKE '%' || :query || '%' OR barcode LIKE '%' || :query || '%'")
     suspend fun searchProducts(query: String): List<ProductEntity>
 
-    @Query("SELECT * FROM products WHERE isActive = 1 AND isUnlimitedStock = 0 AND hasNoStock = 0 AND productType != 'DIGITAL' AND stock <= minStock ORDER BY stock ASC")
+    @Query("SELECT * FROM products WHERE isActive = 1 AND isUnlimitedStock = 0 AND hasNoStock = 0 AND productType NOT IN ('DIGITAL', 'TRANSFER') AND stock <= minStock ORDER BY stock ASC")
     fun getLowStockProducts(): Flow<List<ProductEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

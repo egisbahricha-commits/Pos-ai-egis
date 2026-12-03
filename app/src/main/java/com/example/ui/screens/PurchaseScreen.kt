@@ -62,6 +62,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.entity.PurchaseEntity
 import com.example.data.entity.PurchaseItemEntity
 import com.example.data.entity.SupplierEntity
+import com.example.data.entity.hasNonPhysicalStock
 import com.example.data.repository.PurchaseItemDraft
 import com.example.ui.components.BadgeType
 import com.example.ui.components.DesignEmptyState
@@ -392,7 +393,7 @@ fun CreatePurchaseDialog(
     onCreate: (inv: String, supp: SupplierEntity?, items: List<PurchaseItemDraft>, method: String, disc: Double, addCost: Double, notes: String, initialStatus: String) -> Unit
 ) {
     val physicalProducts = remember(products) {
-        products.filter { it.productType != "DIGITAL" && !it.hasNoStock && !it.isUnlimitedStock }.ifEmpty { products }
+        products.filter { !it.hasNonPhysicalStock() }.ifEmpty { products }
     }
     var invoiceNumber by remember { mutableStateOf("") }
     var selectedSupplier by remember { mutableStateOf(suppliers.firstOrNull()) }

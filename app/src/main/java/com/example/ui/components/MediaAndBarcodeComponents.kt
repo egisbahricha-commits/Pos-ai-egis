@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -155,7 +156,8 @@ fun ProductThumbnail(
     modifier: Modifier = Modifier,
     size: Dp = 44.dp,
     shape: Shape = RoundedCornerShape(10.dp),
-    iconSize: Dp = 22.dp
+    iconSize: Dp = 22.dp,
+    isTransfer: Boolean = false
 ) {
     val hasValidPhoto = remember(imageUri) {
         imageUri.isNotBlank() && (!imageUri.startsWith("/") || File(imageUri).exists())
@@ -168,11 +170,27 @@ fun ProductThumbnail(
         }
     }
 
+    val containerBg = when {
+        isTransfer -> Emerald50
+        isDigital -> Sapphire50
+        else -> SurfaceStrong
+    }
+    val fallbackIcon = when {
+        isTransfer -> Icons.Default.SwapHoriz
+        isDigital -> Icons.Default.PhoneAndroid
+        else -> Icons.Default.Inventory2
+    }
+    val iconTint = when {
+        isTransfer -> HeaderTeal
+        isDigital -> AccentBlue
+        else -> Slate500
+    }
+
     Box(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(if (isDigital) Sapphire50 else SurfaceStrong),
+            .background(containerBg),
         contentAlignment = Alignment.Center
     ) {
         if (hasValidPhoto && modelData != null) {
@@ -184,9 +202,9 @@ fun ProductThumbnail(
             )
         } else {
             Icon(
-                imageVector = if (isDigital) Icons.Default.PhoneAndroid else Icons.Default.Inventory2,
+                imageVector = fallbackIcon,
                 contentDescription = contentDescription,
-                tint = if (isDigital) AccentBlue else Slate500,
+                tint = iconTint,
                 modifier = Modifier.size(iconSize)
             )
         }

@@ -441,7 +441,7 @@ fun ReportDetailView(
     val activeSaleItems = remember(allSaleItems, activeSaleIds) { allSaleItems.filter { it.saleId in activeSaleIds } }
     val productsById = remember(products) { products.associateBy { it.id } }
     val physicalProducts = remember(products) {
-        products.filter { !it.isUnlimitedStock && !it.hasNoStock && it.productType != "DIGITAL" }
+        products.filter { !it.hasNonPhysicalStock() }
     }
 
     val totalSales = activeSales.sumOf { it.finalAmount }
@@ -456,13 +456,11 @@ fun ReportDetailView(
             val items = itemsBySaleId[s.id].orEmpty()
             items.sumOf { item ->
                 val prod = productsById[item.productId]
-                val isDigitalItem = prod?.productType == "DIGITAL" || (item.serviceNominal != null && item.serviceNominal > 0.0)
-                if (isDigitalItem) {
-                    (item.serviceNominal ?: item.subtotal).coerceAtLeast(0.0)
-                } else {
-                    val unitBuyCost = if (item.purchasePriceSnapshot > 0.0) item.purchasePriceSnapshot
-                    else prod?.purchasePrice ?: 0.0
-                    unitBuyCost * item.quantity
+                val isTransferItem = prod?.isTransferService() == true || (item.serviceNominal != null && item.serviceNominal > 0.0) || item.storeAdminFee > 0.0
+                when {
+                    item.purchasePriceSnapshot > 0.0 -> item.purchasePriceSnapshot * item.quantity
+                    isTransferItem -> (item.serviceNominal ?: item.subtotal).coerceAtLeast(0.0)
+                    else -> (prod?.purchasePrice ?: 0.0) * item.quantity
                 }
             }
         }

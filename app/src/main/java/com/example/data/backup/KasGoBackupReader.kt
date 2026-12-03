@@ -331,10 +331,10 @@ object KasGoBackupReader {
                 .ifBlank { resolvedCatId?.let { categoryNameById[it] }.orEmpty() }
                 .ifBlank { "Umum" }
             val typeRaw = optStr(o, "productType", "tipe", "jenis", "type")
-            val productType = if (typeRaw.contains("DIGITAL", true) || typeRaw.contains("PPOB", true) || typeRaw.contains("JASA", true)) {
-                "DIGITAL"
-            } else {
-                "FISIK"
+            val productType = when {
+                typeRaw.contains("TRANSFER", true) || typeRaw.contains("TARIK", true) || typeRaw.contains("BRILINK", true) -> "TRANSFER"
+                typeRaw.contains("DIGITAL", true) || typeRaw.contains("PPOB", true) || typeRaw.contains("JASA", true) -> "DIGITAL"
+                else -> "FISIK"
             }
             ProductEntity(
                 id = prodIds.register(rawProdId),

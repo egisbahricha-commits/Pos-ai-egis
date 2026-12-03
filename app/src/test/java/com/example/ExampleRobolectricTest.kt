@@ -23,6 +23,9 @@ import com.example.data.entity.SaleItemEntity
 import com.example.data.entity.StoreProfileEntity
 import com.example.data.entity.UnitConversionEntity
 import com.example.data.entity.UserAccountEntity
+import com.example.data.entity.hasNonPhysicalStock
+import com.example.data.entity.isDigitalCatalogProduct
+import com.example.data.entity.isTransferService
 import com.example.data.excel.ExcelProductReportManager
 import com.example.data.pricing.ProfitLossCalculator
 import com.example.data.pricing.ProfitLossPeriod
@@ -2399,6 +2402,179 @@ class ExampleRobolectricTest {
             assertEquals(1250000.5, com.example.data.backup.KasGoBackupReader.parseFlexibleDouble("1,250,000.50")!!, 0.01)
         } finally {
             tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `test 3-way distinction FISIK vs DIGITAL catalog vs TRANSFER service across cart, repository, P&L, and Excel`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, GeraiUnaDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = PosRepository(db)
+
+            // 1. Seed CashAccounts: Kas Toko (default CASH) & Deposit Pulsa (E-WALLET)
+            val kasTokoId = db.cashAccountDao().insertCashAccount(
+                CashAccountEntity(
+                    accountName = "Kas Toko",
+                    accountType = "CASH",
+                    balance = 0.0,
+                    isDefault = true,
+                    isActive = true
+                )
+            )
+            val depositPulsaId = db.cashAccountDao().insertCashAccount(
+                CashAccountEntity(
+                    accountName = "Deposit Pulsa",
+                    accountType = "E-WALLET",
+                    balance = 500_000.0,
+                    isDefault = false,
+                    isActive = true
+                )
+            )
+
+            // 2. Insert fixed-price DIGITAL product (Pulsa XL 25K: modal 24.500, jual 26.000)
+            //    and explicit TRANSFER product (Transfer Bank BRI)
+            val pulsaId = repo.insertProduct(
+                ProductEntity(
+                    name = "Pulsa XL 25K",
+                    barcode = "DIG-XL-25",
+                    category = "Pulsa & Paket Data",
+                    baseUnit = "trx",
+                    purchasePrice = 24_500.0,
+                    sellingPrice = 26_000.0,
+                    stock = 0.0,
+                    minStock = 0.0,
+                    productType = "DIGITAL",
+                    hasNoStock = true,
+                    isUnlimitedStock = true,
+                    isFlexiblePrice = false,
+                    serviceCashAccountId = depositPulsaId,
+                    isActive = true
+                )
+            )
+            val transferId = repo.insertProduct(
+                ProductEntity(
+                    name = "Transfer Bank BRI",
+                    barcode = "TRF-BRI-01",
+                    category = "Transfer & Tarik Tunai",
+                    baseUnit = "trx",
+                    purchasePrice = 0.0,
+                    sellingPrice = 0.0,
+                    stock = 0.0,
+                    minStock = 0.0,
+                    productType = "TRANSFER",
+                    hasNoStock = true,
+                    isUnlimitedStock = true,
+                    isFlexiblePrice = true,
+                    serviceCashAccountId = depositPulsaId,
+                    serviceDirection = "SETOR",
+                    isActive = true
+                )
+            )
+            val pulsa = db.productDao().getProductById(pulsaId)!!
+            val transfer = db.productDao().getProductById(transferId)!!
+
+            // Domain extension helpers
+            assertTrue(pulsa.isDigitalCatalogProduct())
+            assertFalse(pulsa.isTransferService())
+            assertTrue(pulsa.hasNonPhysicalStock())
+
+            assertFalse(transfer.isDigitalCatalogProduct())
+            assertTrue(transfer.isTransferService())
+            assertTrue(transfer.hasNonPhysicalStock())
+
+            // 3. Barcode lookup: Pulsa XL 25K adds directly (no transfer modal), Transfer BRI asks NeedsSelection
+            val pulsaLookup = resolveBarcodeToCartMatch(
+                rawCode = "DIG-XL-25",
+                products = listOf(pulsa, transfer),
+                variants = emptyList(),
+                conversions = emptyList()
+            )
+            assertTrue(
+                "Fixed-price DIGITAL product must add directly on scan",
+                pulsaLookup is BarcodeLookupOutcome.AddedProduct
+            )
+            val transferLookup = resolveBarcodeToCartMatch(
+                rawCode = "TRF-BRI-01",
+                products = listOf(pulsa, transfer),
+                variants = emptyList(),
+                conversions = emptyList()
+            )
+            assertTrue(
+                "TRANSFER product must prompt NeedsSelection modal on scan",
+                transferLookup is BarcodeLookupOutcome.NeedsSelection
+            )
+
+            // 4. PosViewModel cart merging for DIGITAL catalog product (qty 1 -> 2, serviceNominal stays null)
+            val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+            val vm = com.example.ui.viewmodel.PosViewModel(app)
+            vm.clearCart()
+            vm.addToCart(pulsa)
+            vm.addToCart(pulsa)
+            assertEquals("Fixed DIGITAL product must merge into 1 line", 1, vm.cart.value.size)
+            assertEquals(2.0, vm.cart.value[0].quantity, 0.01)
+            assertNull("Fixed DIGITAL product must not carry transfer serviceNominal", vm.cart.value[0].serviceNominal)
+            assertEquals(depositPulsaId, vm.cart.value[0].serviceCashAccountId)
+            assertEquals(26_000.0, vm.cart.value[0].unitPrice, 0.01)
+
+            // 5. Complete sale: customer pays 52.000 -> Kas Toko +52.000, Deposit Pulsa -49.000 (modal 2x24.500), stock untouched
+            val sale = repo.completeSale(
+                cashierName = "Kasir",
+                customer = null,
+                items = vm.cart.value,
+                paymentMethod = "TUNAI",
+                amountPaid = 52_000.0
+            )
+            assertEquals(52_000.0, sale.finalAmount, 0.01)
+            assertEquals(0.0, db.productDao().getProductById(pulsaId)!!.stock, 0.01)
+            assertEquals(52_000.0, db.cashAccountDao().getCashAccountById(kasTokoId)!!.balance, 0.01)
+            assertEquals(451_000.0, db.cashAccountDao().getCashAccountById(depositPulsaId)!!.balance, 0.01)
+
+            // 6. Verify ProfitLossCalculator computes HPP 49.000 and gross/digital net profit 3.000
+            val allSales = db.saleDao().getAllSales().first()
+            val allItems = db.saleDao().getAllSaleItems().first()
+            assertEquals(24_500.0, allItems.first().purchasePriceSnapshot, 0.01)
+            val pl = ProfitLossCalculator.calculate(
+                period = ProfitLossPeriod.HARIAN,
+                offset = 0,
+                sales = allSales,
+                saleItems = allItems,
+                expenses = emptyList(),
+                incomes = emptyList(),
+                products = listOf(pulsa, transfer)
+            )
+            assertEquals(52_000.0, pl.netSales, 0.01)
+            assertEquals(49_000.0, pl.cogs, 0.01)
+            assertEquals(3_000.0, pl.grossProfit, 0.01)
+            assertEquals(3_000.0, pl.digitalNetProfit, 0.01)
+
+            // 7. Refund restores Kas Toko back to 0 and Deposit Pulsa back to 500.000
+            repo.refundSale(sale.id, "Salah nomor", "Kasir")
+            assertEquals("REFUNDED", db.saleDao().getSaleById(sale.id)?.status)
+            assertEquals(0.0, db.cashAccountDao().getCashAccountById(kasTokoId)!!.balance, 0.01)
+            assertEquals(500_000.0, db.cashAccountDao().getCashAccountById(depositPulsaId)!!.balance, 0.01)
+
+            // 8. Excel parser distinguishes FISIK, DIGITAL, and TRANSFER cleanly
+            val parsed = ExcelProductReportManager.parseProductTableRows(
+                fileName = "produk_3way.csv",
+                formatLabel = "CSV",
+                tableRows = listOf(
+                    listOf("Nama Produk", "Kategori", "Satuan", "Harga Modal", "Harga Jual", "Stok", "Tipe"),
+                    listOf("Beras 5kg", "Sembako", "sak", "64000", "72000", "10", "FISIK"),
+                    listOf("Pulsa XL 25K", "Pulsa", "trx", "24500", "26000", "0", "DIGITAL"),
+                    listOf("Transfer Bank BRI", "Transfer", "trx", "0", "0", "0", "TRANSFER")
+                )
+            )
+            assertEquals(3, parsed.rows.size)
+            assertEquals("FISIK", parsed.rows[0].productType)
+            assertEquals("DIGITAL", parsed.rows[1].productType)
+            assertEquals("TRANSFER", parsed.rows[2].productType)
+
+            vm.clearCart()
+        } finally {
+            db.close()
         }
     }
 }

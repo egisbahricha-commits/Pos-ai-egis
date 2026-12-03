@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.entity.hasNonPhysicalStock
 import com.example.data.pricing.ProfitLossCalculator
 import com.example.data.pricing.ProfitLossPeriod
 import com.example.firebase.LicenseAccessStatus
@@ -108,7 +109,7 @@ fun DashboardScreen(viewModel: PosViewModel) {
     }
     val totalReceivables = remember(customers) { customers.sumOf { it.totalReceivable } }
     val physicalActiveProducts = remember(products) {
-        products.filter { it.isActive && !it.isUnlimitedStock && !it.hasNoStock && it.productType != "DIGITAL" }
+        products.filter { it.isActive && !it.hasNonPhysicalStock() }
     }
     val outOfStockCount = remember(physicalActiveProducts) { physicalActiveProducts.count { it.stock <= 0.0 } }
     val lowStockCount = lowStockProducts.size

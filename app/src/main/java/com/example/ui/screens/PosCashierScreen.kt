@@ -102,6 +102,9 @@ import com.example.data.entity.ProductTierPriceEntity
 import com.example.data.entity.ProductVariantEntity
 import com.example.data.entity.PromoEntity
 import com.example.data.entity.UnitConversionEntity
+import com.example.data.entity.hasNonPhysicalStock
+import com.example.data.entity.isDigitalCatalogProduct
+import com.example.data.entity.isTransferService
 import com.example.data.pricing.TierPricingResolver
 import com.example.data.repository.CartItem
 import com.example.hardware.BarcodeInputSanitizer
@@ -157,7 +160,7 @@ fun PosCashierScreen(viewModel: PosViewModel) {
     var searchQuery by remember { mutableStateOf("") }
     var isSearchFocused by remember { mutableStateOf(false) }
     var selectedCategory by remember { mutableStateOf<String?>(null) }
-    var selectedProductType by remember { mutableStateOf("SEMUA") } // SEMUA, FISIK, DIGITAL, PAKET
+    var selectedProductType by remember { mutableStateOf("SEMUA") } // SEMUA, FISIK, DIGITAL, TRANSFER, PAKET
     var showBarcodeScanner by remember { mutableStateOf(false) }
     var showScannerSettingsDialog by remember { mutableStateOf(false) }
 
@@ -185,7 +188,7 @@ fun PosCashierScreen(viewModel: PosViewModel) {
     ) {
         when {
             prod.hasVariants && variants.isNotEmpty() -> selectedProductForVariant = prod
-            prod.productType == "DIGITAL" || prod.isFlexiblePrice -> {
+            prod.isTransferService() || prod.isFlexiblePrice -> {
                 editingDigitalCartItem = null
                 flexiblePriceProduct = prod
             }
@@ -229,10 +232,12 @@ fun PosCashierScreen(viewModel: PosViewModel) {
         else products.filter { p ->
             val matchQuery = matchesProductSearchQuery(p, searchQuery, productVariants)
             val matchCat = selectedCategory == null || p.category.equals(selectedCategory, ignoreCase = true)
-            val isDigital = p.productType == "DIGITAL"
+            val isTransfer = p.isTransferService()
+            val isDigitalCatalog = p.isDigitalCatalogProduct()
             val matchType = when (selectedProductType) {
-                "FISIK" -> !isDigital
-                "DIGITAL" -> isDigital
+                "FISIK" -> !isTransfer && !isDigitalCatalog
+                "DIGITAL" -> isDigitalCatalog
+                "TRANSFER" -> isTransfer
                 else -> true
             }
             p.isActive && matchQuery && matchCat && matchType
@@ -1066,16 +1071,25 @@ fun ProductTypePillsRow(
     selectedType: String,
     onSelectType: (String) -> Unit
 ) {
-    DesignSegmentedTabs(
-        options = listOf(
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        val options = listOf(
             "SEMUA" to "Semua",
             "FISIK" to "Fisik",
             "DIGITAL" to "Digital",
+            "TRANSFER" to "Transfer",
             "PAKET" to "Paket"
-        ),
-        selectedKey = selectedType,
-        onSelect = onSelectType
-    )
+        )
+        items(options, key = { it.first }) { (key, label) ->
+            DesignFilterChip(
+                label = label,
+                selected = selectedType == key,
+                onClick = { onSelectType(key) }
+            )
+        }
+    }
 }
 
 @Composable
@@ -1167,7 +1181,7 @@ fun ProductCatalogGrid(
                 val conversions = unitConversions.filter { it.productId == product.id }
                 val variants = productVariants.filter { it.productId == product.id && it.isActive }
                 val cartCount = cart.filter { it.productId == product.id }.sumOf { ceil(it.quantity).toInt().coerceAtLeast(1) }
-                val autoAdminFee = if (product.productType == "DIGITAL" && !product.isFlexiblePrice && product.sellingPrice > 0.0) {
+                val autoAdminFee = if (product.isTransferService() && !product.isFlexiblePrice && product.sellingPrice > 0.0) {
                     val tierSvc = TierPricingResolver.resolveServiceGroup(adminTiers, product.adminTierGroupId, product.name)
                     TierPricingResolver.calculate(tierSvc, product.sellingPrice).storeAdminFee
                 } else 0.0
@@ -1197,8 +1211,9 @@ fun KasLiteProductCard(
     linkedAccountName: String? = null,
     onClick: () -> Unit
 ) {
-    val isDigitalService = product.productType == "DIGITAL"
-    val noStock = isDigitalService || product.isUnlimitedStock || product.hasNoStock
+    val isTransferService = product.isTransferService()
+    val isDigitalCatalog = product.isDigitalCatalogProduct()
+    val noStock = product.hasNonPhysicalStock()
     val isMinusStock = !noStock && product.stock < 0
     val isOutOfStock = !noStock && product.stock == 0.0
     val isLowStock = !noStock && !isOutOfStock && !isMinusStock && product.stock <= product.minStock
@@ -1227,7 +1242,8 @@ fun KasLiteProductCard(
                 ProductThumbnail(
                     imageUri = product.imageUri,
                     contentDescription = product.name,
-                    isDigital = isDigitalService,
+                    isDigital = isDigitalCatalog,
+                    isTransfer = isTransferService,
                     shape = RoundedCornerShape(10.dp),
                     iconSize = 28.dp,
                     modifier = Modifier
@@ -1249,7 +1265,7 @@ fun KasLiteProductCard(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                if (!isDigitalService && product.strikePrice != null && product.strikePrice > 0) {
+                if (!isTransferService && product.strikePrice != null && product.strikePrice > 0) {
                     Text(
                         text = "Rp ${formatRupiah(product.strikePrice)}",
                         style = MaterialTheme.typography.labelSmall.copy(
@@ -1264,14 +1280,14 @@ fun KasLiteProductCard(
 
                 Text(
                     text = when {
-                        isDigitalService && (product.isFlexiblePrice || product.sellingPrice <= 0.0) -> "Input Nominal Transfer"
+                        isTransferService && (product.isFlexiblePrice || product.sellingPrice <= 0.0) -> "Input Nominal Transfer"
                         product.isFlexiblePrice -> "Harga fleksibel"
                         else -> "Rp ${formatRupiah(product.sellingPrice)}"
                     },
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
-                        fontSize = if (isDigitalService && (product.isFlexiblePrice || product.sellingPrice <= 0.0)) 13.sp else 15.sp,
-                        color = if (isDigitalService && (product.isFlexiblePrice || product.sellingPrice <= 0.0)) HeaderTeal else Slate900
+                        fontSize = if (isTransferService && (product.isFlexiblePrice || product.sellingPrice <= 0.0)) 13.sp else 15.sp,
+                        color = if (isTransferService && (product.isFlexiblePrice || product.sellingPrice <= 0.0)) HeaderTeal else Slate900
                     ).tabular()
                 )
                 if (autoAdminFee > 0) {
@@ -1283,7 +1299,7 @@ fun KasLiteProductCard(
                             fontSize = 10.sp
                         ).tabular()
                     )
-                } else if (isDigitalService) {
+                } else if (isTransferService) {
                     Text(
                         text = if (product.adminTierGroupId != null) "Admin Berjenjang Otomatis" else "Admin Otomatis / Manual",
                         style = MaterialTheme.typography.labelSmall.copy(
@@ -1297,7 +1313,7 @@ fun KasLiteProductCard(
                 }
                 if (!linkedAccountName.isNullOrBlank()) {
                     Text(
-                        text = "Kas: $linkedAccountName",
+                        text = if (isDigitalCatalog) "Deposit: $linkedAccountName" else "Kas: $linkedAccountName",
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = Slate500,
                             fontSize = 10.sp
@@ -1318,8 +1334,12 @@ fun KasLiteProductCard(
                         isMinusStock -> DesignStatusBadge(text = "Stok minus ${product.stock.toInt()}", type = BadgeType.DANGER)
                         isOutOfStock -> DesignStatusBadge(text = "Habis", type = BadgeType.DANGER)
                         isLowStock -> DesignStatusBadge(text = "Menipis ${product.stock.toInt()}", type = BadgeType.WARNING)
-                        isDigitalService -> Text(
-                            text = if (product.serviceDirection == "TARIK") "Digital • Tarik" else "Digital • Transfer",
+                        isTransferService -> Text(
+                            text = if (product.serviceDirection == "TARIK") "Tarik Tunai" else "Transfer",
+                            style = MaterialTheme.typography.labelSmall.copy(color = HeaderTeal, fontWeight = FontWeight.SemiBold)
+                        )
+                        isDigitalCatalog -> Text(
+                            text = "Digital • Non-stok",
                             style = MaterialTheme.typography.labelSmall.copy(color = AccentBlue, fontWeight = FontWeight.SemiBold)
                         )
                         noStock -> Text(
@@ -2552,7 +2572,7 @@ fun FlexiblePriceAndTierDialog(
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val isDigitalService = product.productType == "DIGITAL"
+    val isDigitalService = product.isTransferService()
     val activeCashAccounts = remember(cashAccounts) { cashAccounts.filter { it.isActive } }
 
     val defaultService = remember(adminTiers, product.id) {
@@ -2983,7 +3003,7 @@ fun FlexiblePriceAndTierDialog(
                                             selectedDirection
                                         )
                                     } else {
-                                        onConfirm(nominal, 0.0, 0.0, 0.0, null, "SETOR")
+                                        onConfirm(nominal, 0.0, 0.0, 0.0, product.serviceCashAccountId, "SETOR")
                                     }
                                 }
                             },

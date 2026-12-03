@@ -138,6 +138,7 @@ import com.example.data.entity.AdminTierWithRanges
 import com.example.data.entity.ProductEntity
 import com.example.data.entity.ProductVariantEntity
 import com.example.data.entity.UnitConversionEntity
+import com.example.data.entity.isTransferService
 import com.example.data.pricing.TierPricingResolver
 import com.example.data.repository.CartItem
 import com.example.hardware.BarcodeInputSanitizer
@@ -1915,7 +1916,7 @@ private fun ScannedProductOptionDialog(
     onSelectConversion: (UnitConversionEntity) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val isDigitalService = selection.product.productType == "DIGITAL"
+    val isDigitalService = selection.product.isTransferService()
     val isDigitalOrFlexible = isDigitalService || selection.product.isFlexiblePrice
 
     val tierSvc = remember(adminTiers, selection.product.id) {

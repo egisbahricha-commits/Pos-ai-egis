@@ -83,6 +83,9 @@ import com.example.R
 import com.example.data.entity.AdminTierWithRanges
 import com.example.data.entity.CashAccountEntity
 import com.example.data.entity.ProductEntity
+import com.example.data.entity.hasNonPhysicalStock
+import com.example.data.entity.isDigitalCatalogProduct
+import com.example.data.entity.isTransferService
 import com.example.hardware.BarcodeInputSanitizer
 import com.example.hardware.ScannerSettings
 import com.example.ui.components.BadgeType
@@ -162,7 +165,7 @@ fun ManualProductManagementScreen(viewModel: PosViewModel) {
     }
 
     val physicalProducts = remember(products) {
-        products.filter { it.productType != "DIGITAL" && !it.isUnlimitedStock && !it.hasNoStock }
+        products.filter { !it.hasNonPhysicalStock() }
     }
     val lowOrOutCount = remember(physicalProducts) {
         physicalProducts.count { it.stock <= it.minStock }
@@ -173,10 +176,10 @@ fun ManualProductManagementScreen(viewModel: PosViewModel) {
 
     val filteredProducts = remember(products, productVariants, searchQuery, activeFilter) {
         products.filter { product ->
-            val isDigital = product.productType == "DIGITAL" || product.isUnlimitedStock || product.hasNoStock
+            val noStock = product.hasNonPhysicalStock()
             val matchesFilter = when (activeFilter) {
-                "LOW" -> !isDigital && product.stock > 0.0 && product.stock <= product.minStock
-                "OUT" -> !isDigital && product.stock <= 0.0
+                "LOW" -> !noStock && product.stock > 0.0 && product.stock <= product.minStock
+                "OUT" -> !noStock && product.stock <= 0.0
                 "BARCODE" -> product.barcode.isNotBlank()
                 else -> true
             }
@@ -283,7 +286,7 @@ fun ManualProductManagementScreen(viewModel: PosViewModel) {
                             adminTiers = adminTiers,
                             cashAccounts = cashAccounts,
                             onGenerateBarcode = { viewModel.generateRandomBarcode() },
-                            onSave = { name, sell, buy, stock, minStock, barcode, category, unit, allowDecimal, isDig, isFlex, tierId, cashAccId, dir ->
+                            onSave = { name, sell, buy, stock, minStock, barcode, category, unit, allowDecimal, isDig, isFlex, tierId, cashAccId, dir, pType ->
                                 viewModel.saveManualProduct(
                                     existingProduct = selectedProduct,
                                     name = name,
@@ -299,7 +302,8 @@ fun ManualProductManagementScreen(viewModel: PosViewModel) {
                                     isFlexiblePrice = isFlex,
                                     adminTierGroupId = tierId,
                                     serviceCashAccountId = cashAccId,
-                                    serviceDirection = dir
+                                    serviceDirection = dir,
+                                    productType = pType
                                 )
                                 selectedProduct = null
                             },
@@ -372,7 +376,7 @@ fun ManualProductManagementScreen(viewModel: PosViewModel) {
                     adminTiers = adminTiers,
                     cashAccounts = cashAccounts,
                     onGenerateBarcode = { viewModel.generateRandomBarcode() },
-                    onSave = { name, sell, buy, stock, minStock, barcode, category, unit, allowDecimal, isDig, isFlex, tierId, cashAccId, dir ->
+                    onSave = { name, sell, buy, stock, minStock, barcode, category, unit, allowDecimal, isDig, isFlex, tierId, cashAccId, dir, pType ->
                         viewModel.saveManualProduct(
                             existingProduct = selectedProduct,
                             name = name,
@@ -388,7 +392,8 @@ fun ManualProductManagementScreen(viewModel: PosViewModel) {
                             isFlexiblePrice = isFlex,
                             adminTierGroupId = tierId,
                             serviceCashAccountId = cashAccId,
-                            serviceDirection = dir
+                            serviceDirection = dir,
+                            productType = pType
                         )
                         showFormDialog = false
                         selectedProduct = null
@@ -734,18 +739,21 @@ private fun ManualProductItemCard(
     onDecrementStock: () -> Unit,
     onIncrementStock: () -> Unit
 ) {
-    val isDigitalService = product.productType == "DIGITAL"
-    val isDigital = isDigitalService || product.isUnlimitedStock || product.hasNoStock
+    val isTransfer = product.isTransferService()
+    val isDigitalCatalog = product.isDigitalCatalogProduct()
+    val noStock = product.hasNonPhysicalStock()
     val stockBadgeType = when {
-        isDigitalService -> BadgeType.INFO
-        isDigital -> BadgeType.NORMAL
+        isTransfer -> BadgeType.SUCCESS
+        isDigitalCatalog -> BadgeType.INFO
+        noStock -> BadgeType.NORMAL
         product.stock <= 0.0 -> BadgeType.DANGER
         product.stock <= product.minStock -> BadgeType.WARNING
         else -> BadgeType.SUCCESS
     }
     val stockDisplay = when {
-        isDigitalService -> if (product.serviceDirection == "TARIK") "Digital (Tarik)" else "Digital"
-        isDigital -> "Unlimited"
+        isTransfer -> if (product.serviceDirection == "TARIK") "Tarik Tunai" else "Transfer"
+        isDigitalCatalog -> "Digital • Non-stok"
+        noStock -> "Unlimited"
         product.allowDecimalQty || product.stock % 1.0 != 0.0 ->
             "Stok: ${String.format(java.util.Locale.US, "%.2f", product.stock).trimEnd('0').trimEnd('.')} ${product.baseUnit}"
         else -> "Stok: ${product.stock.toInt()} ${product.baseUnit}"
@@ -773,7 +781,8 @@ private fun ManualProductItemCard(
                 ProductThumbnail(
                     imageUri = product.imageUri,
                     contentDescription = product.name,
-                    isDigital = isDigital,
+                    isDigital = isDigitalCatalog,
+                    isTransfer = isTransfer,
                     size = 44.dp,
                     shape = RoundedCornerShape(10.dp),
                     iconSize = 22.dp
@@ -848,7 +857,7 @@ private fun ManualProductItemCard(
                             color = Slate900
                         ).tabular()
                     )
-                    if (product.purchasePrice > 0.0 && !(isDigitalService && product.isFlexiblePrice)) {
+                    if (product.purchasePrice > 0.0 && !(isTransfer && product.isFlexiblePrice)) {
                         Text(
                             text = "Modal Rp ${formatRupiah(product.purchasePrice)}",
                             style = MaterialTheme.typography.labelSmall.copy(
@@ -865,7 +874,7 @@ private fun ManualProductItemCard(
                 ) {
                     DesignStatusBadge(text = stockDisplay, type = stockBadgeType)
 
-                    if (!isDigital) {
+                    if (!noStock) {
                         Surface(
                             onClick = onDecrementStock,
                             enabled = product.stock > 0.0,
@@ -930,15 +939,27 @@ private fun ManualProductFormContent(
         isFlexiblePrice: Boolean,
         adminTierGroupId: Long?,
         serviceCashAccountId: Long?,
-        serviceDirection: String
+        serviceDirection: String,
+        productType: String
     ) -> Unit,
     onCancelEdit: () -> Unit,
     showCloseButton: Boolean,
     modifier: Modifier = Modifier
 ) {
     val key = editingProduct?.id ?: -1L
-    var isDigital by remember(key) { mutableStateOf(editingProduct?.productType == "DIGITAL") }
-    var isFlexiblePrice by remember(key) { mutableStateOf(editingProduct?.isFlexiblePrice ?: false) }
+    val initialMode = remember(key) {
+        when {
+            editingProduct?.isTransferService() == true -> "TRANSFER"
+            editingProduct?.isDigitalCatalogProduct() == true -> "DIGITAL"
+            else -> "FISIK"
+        }
+    }
+    var productType by remember(key) { mutableStateOf(initialMode) }
+    val isTransferService = productType == "TRANSFER"
+    val isDigitalCatalog = productType == "DIGITAL"
+    val isNonPhysical = isTransferService || isDigitalCatalog
+
+    var isFlexiblePrice by remember(key) { mutableStateOf(editingProduct?.isFlexiblePrice ?: (initialMode == "TRANSFER")) }
     var serviceDirection by remember(key) { mutableStateOf(editingProduct?.serviceDirection ?: "SETOR") }
     var selectedTierGroupId by remember(key) { mutableStateOf(editingProduct?.adminTierGroupId) }
     var selectedServiceCashId by remember(key) { mutableStateOf(editingProduct?.serviceCashAccountId) }
@@ -972,7 +993,7 @@ private fun ManualProductFormContent(
     var showValidationErrors by remember(key) { mutableStateOf(false) }
     var showBarcodeScanner by remember { mutableStateOf(false) }
 
-    val validation = remember(name, sellingPriceText, stockText, barcode, editingProduct?.id, existingProducts, isDigital, isFlexiblePrice) {
+    val validation = remember(name, sellingPriceText, stockText, barcode, editingProduct?.id, existingProducts, productType, isFlexiblePrice) {
         validateManualProductInput(
             name = name,
             sellingPriceText = sellingPriceText,
@@ -980,8 +1001,9 @@ private fun ManualProductFormContent(
             barcode = barcode,
             editingProductId = editingProduct?.id,
             existingProducts = existingProducts,
-            isDigital = isDigital,
-            isFlexiblePrice = isFlexiblePrice
+            isDigital = isNonPhysical,
+            isFlexiblePrice = isFlexiblePrice,
+            productType = productType
         )
     }
 
@@ -1029,29 +1051,56 @@ private fun ManualProductFormContent(
         HorizontalDivider(color = BorderDefault)
 
         DesignSegmentedTabs(
-            options = listOf("FISIK" to "Produk Fisik", "DIGITAL" to "Produk Digital"),
-            selectedKey = if (isDigital) "DIGITAL" else "FISIK",
+            options = listOf("FISIK" to "Fisik", "DIGITAL" to "Digital", "TRANSFER" to "Transfer"),
+            selectedKey = productType,
             onSelect = { next ->
-                val nextDigital = next == "DIGITAL"
-                isDigital = nextDigital
-                if (nextDigital) {
-                    if (editingProduct == null || editingProduct.productType != "DIGITAL") {
-                        isFlexiblePrice = true
+                productType = next
+                when (next) {
+                    "TRANSFER" -> {
+                        if (editingProduct == null || !editingProduct.isTransferService()) {
+                            isFlexiblePrice = true
+                        }
+                        if (category.isBlank() || category in setOf("Umum", "Produk Digital", "Layanan Digital")) {
+                            category = "Layanan Transfer"
+                        }
+                        if (baseUnit.isBlank() || baseUnit == "pcs") baseUnit = "transaksi"
+                        allowDecimalQty = false
                     }
-                    if (category.isBlank() || category == "Umum") category = "Layanan Digital"
-                    if (baseUnit.isBlank() || baseUnit == "pcs") baseUnit = "transaksi"
-                    allowDecimalQty = false
-                } else {
-                    if (editingProduct == null || editingProduct.productType != "DIGITAL") {
-                        isFlexiblePrice = false
+                    "DIGITAL" -> {
+                        if (editingProduct == null || !editingProduct.isDigitalCatalogProduct()) {
+                            isFlexiblePrice = false
+                        }
+                        if (category.isBlank() || category in setOf("Umum", "Layanan Transfer", "Layanan Digital")) {
+                            category = "Produk Digital"
+                        }
+                        if (baseUnit.isBlank() || baseUnit == "transaksi") baseUnit = "pcs"
+                        allowDecimalQty = false
                     }
-                    if (category == "Layanan Digital") category = "Umum"
-                    if (baseUnit == "transaksi") baseUnit = "pcs"
+                    else -> {
+                        if (editingProduct == null || editingProduct.hasNonPhysicalStock()) {
+                            isFlexiblePrice = false
+                        }
+                        if (category in setOf("Layanan Digital", "Layanan Transfer", "Produk Digital")) category = "Umum"
+                        if (baseUnit == "transaksi") baseUnit = "pcs"
+                    }
                 }
             }
         )
 
-        if (isDigital) {
+        if (isTransferService) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = Emerald50,
+                border = BorderStroke(1.dp, Emerald200),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Mode Transfer / Tarik Tunai / BRILink: tanpa stok fisik. Saat di kasir, input nominal uang transfer & admin otomatis mengikuti rentang.",
+                    style = MaterialTheme.typography.labelSmall.copy(color = Emerald700, fontSize = 11.sp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                )
+            }
+        } else if (isDigitalCatalog) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = Sapphire50,
@@ -1059,7 +1108,7 @@ private fun ManualProductFormContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "Mode Layanan Digital / Transfer / PPOB: tanpa stok fisik. Saat di kasir, masukkan nominal uang transfer dan admin otomatis mengikuti rentang.",
+                    text = "Mode Produk Digital (Pulsa, Paket Data, Token PLN, Voucher): tanpa stok fisik, punya harga modal & harga jual seperti barang fisik, sekali ketuk langsung masuk keranjang.",
                     style = MaterialTheme.typography.labelSmall.copy(color = Sapphire800, fontSize = 11.sp),
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                 )
@@ -1067,16 +1116,24 @@ private fun ManualProductFormContent(
         }
 
         DesignLabeledTextField(
-            label = if (isDigital) "Nama Layanan Digital *" else stringResource(R.string.manual_products_field_name),
+            label = when {
+                isTransferService -> "Nama Layanan Transfer *"
+                isDigitalCatalog -> "Nama Produk Digital *"
+                else -> stringResource(R.string.manual_products_field_name)
+            },
             value = name,
             onValueChange = { name = it },
-            placeholder = if (isDigital) "mis. Transfer Bank BRI / Top Up DANA" else "mis. Indomie Goreng 85g",
+            placeholder = when {
+                isTransferService -> "mis. Transfer Bank BRI / Tarik Tunai DANA"
+                isDigitalCatalog -> "mis. Pulsa XL 25K / Token PLN 50K"
+                else -> "mis. Indomie Goreng 85g"
+            },
             isError = showValidationErrors && validation.nameError != null,
             errorMessage = validation.nameError,
             modifier = Modifier.testTag("manual_field_name")
         )
 
-        if (isDigital) {
+        if (isTransferService) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1100,17 +1157,21 @@ private fun ManualProductFormContent(
             }
         }
 
-        if (!(isDigital && isFlexiblePrice)) {
+        if (!(isTransferService && isFlexiblePrice)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 DesignLabeledTextField(
-                    label = if (isDigital) "Nominal Layanan (Rp) *" else stringResource(R.string.manual_products_field_price),
+                    label = if (isTransferService) "Nominal Layanan (Rp) *" else stringResource(R.string.manual_products_field_price),
                     value = sellingPriceText,
                     onValueChange = { sellingPriceText = it.filter(Char::isDigit) },
                     prefixText = "Rp ",
-                    placeholder = if (isDigital) "50000" else "3500",
+                    placeholder = when {
+                        isTransferService -> "50000"
+                        isDigitalCatalog -> "26000"
+                        else -> "3500"
+                    },
                     isError = showValidationErrors && validation.priceError != null,
                     errorMessage = validation.priceError,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1119,11 +1180,15 @@ private fun ManualProductFormContent(
                         .testTag("manual_field_price")
                 )
                 DesignLabeledTextField(
-                    label = if (isDigital) "Modal Penyedia (Rp)" else stringResource(R.string.manual_products_field_cost_price),
+                    label = if (isTransferService) "Modal Penyedia (Rp)" else stringResource(R.string.manual_products_field_cost_price),
                     value = purchasePriceText,
                     onValueChange = { purchasePriceText = it.filter(Char::isDigit) },
                     prefixText = "Rp ",
-                    placeholder = if (isDigital) "49000" else "2800",
+                    placeholder = when {
+                        isTransferService -> "49000"
+                        isDigitalCatalog -> "24500"
+                        else -> "2800"
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier
                         .weight(1f)
@@ -1152,7 +1217,7 @@ private fun ManualProductFormContent(
             }
         }
 
-        if (isDigital) {
+        if (isTransferService) {
             DesignSegmentedTabs(
                 options = listOf("SETOR" to "Setor / Transfer", "TARIK" to "Tarik Tunai"),
                 selectedKey = serviceDirection,
@@ -1181,6 +1246,21 @@ private fun ManualProductFormContent(
 
             if (cashAccounts.isNotEmpty()) {
                 Text("Akun Kas Layanan Terkait:", style = MaterialTheme.typography.labelSmall.copy(color = Slate600))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(cashAccounts) { ca ->
+                        DesignFilterChip(
+                            label = ca.accountName,
+                            selected = selectedServiceCashId == ca.id,
+                            onClick = {
+                                selectedServiceCashId = if (selectedServiceCashId == ca.id) null else ca.id
+                            }
+                        )
+                    }
+                }
+            }
+        } else if (isDigitalCatalog) {
+            if (cashAccounts.isNotEmpty()) {
+                Text("Akun Deposit / Modal Saldo (Opsional):", style = MaterialTheme.typography.labelSmall.copy(color = Slate600))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(cashAccounts) { ca ->
                         DesignFilterChip(
@@ -1259,17 +1339,21 @@ private fun ManualProductFormContent(
                 label = stringResource(R.string.manual_products_field_category),
                 value = category,
                 onValueChange = { category = it },
-                placeholder = if (isDigital) "Layanan Digital" else "Umum",
+                placeholder = when {
+                    isTransferService -> "Layanan Transfer"
+                    isDigitalCatalog -> "Produk Digital"
+                    else -> "Umum"
+                },
                 modifier = Modifier.weight(1.2f)
             )
             DesignLabeledTextField(
                 label = stringResource(R.string.manual_products_field_unit),
                 value = baseUnit,
                 onValueChange = { baseUnit = it },
-                placeholder = if (isDigital) "transaksi" else "pcs",
+                placeholder = if (isTransferService) "transaksi" else "pcs",
                 modifier = Modifier.weight(0.9f)
             )
-            if (!isDigital) {
+            if (!isNonPhysical) {
                 DesignLabeledTextField(
                     label = stringResource(R.string.manual_products_field_min_stock),
                     value = minStockText,
@@ -1325,7 +1409,7 @@ private fun ManualProductFormContent(
             }
         }
 
-        if (!isDigital) {
+        if (!isNonPhysical) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1373,10 +1457,10 @@ private fun ManualProductFormContent(
             Button(
                 onClick = {
                     if (validation.isValid) {
-                        val finalSell = if (isDigital && isFlexiblePrice) 0.0 else (sellingPriceText.trim().replace(',', '.').toDoubleOrNull() ?: 0.0)
-                        val finalBuy = if (isDigital && isFlexiblePrice) 0.0 else (purchasePriceText.trim().replace(',', '.').toDoubleOrNull() ?: 0.0)
-                        val finalStock = if (isDigital) 999.0 else (stockText.trim().replace(',', '.').toDoubleOrNull() ?: 0.0)
-                        val finalMin = if (isDigital) 0.0 else (minStockText.trim().toDoubleOrNull() ?: 5.0)
+                        val finalSell = if (isTransferService && isFlexiblePrice) 0.0 else (sellingPriceText.trim().replace(',', '.').toDoubleOrNull() ?: 0.0)
+                        val finalBuy = if (isTransferService && isFlexiblePrice) 0.0 else (purchasePriceText.trim().replace(',', '.').toDoubleOrNull() ?: 0.0)
+                        val finalStock = if (isNonPhysical) 999.0 else (stockText.trim().replace(',', '.').toDoubleOrNull() ?: 0.0)
+                        val finalMin = if (isNonPhysical) 0.0 else (minStockText.trim().toDoubleOrNull() ?: 5.0)
                         onSave(
                             name.trim(),
                             finalSell,
@@ -1384,14 +1468,21 @@ private fun ManualProductFormContent(
                             finalStock,
                             finalMin,
                             barcode.trim(),
-                            category.trim().ifBlank { if (isDigital) "Layanan Digital" else "Umum" },
-                            baseUnit.trim().ifBlank { if (isDigital) "transaksi" else "pcs" },
-                            if (isDigital) false else allowDecimalQty,
-                            isDigital,
+                            category.trim().ifBlank {
+                                when {
+                                    isTransferService -> "Layanan Transfer"
+                                    isDigitalCatalog -> "Produk Digital"
+                                    else -> "Umum"
+                                }
+                            },
+                            baseUnit.trim().ifBlank { if (isTransferService) "transaksi" else "pcs" },
+                            if (isNonPhysical) false else allowDecimalQty,
+                            isNonPhysical,
                             isFlexiblePrice,
-                            if (isDigital) selectedTierGroupId else null,
-                            if (isDigital) selectedServiceCashId else null,
-                            if (isDigital) serviceDirection else "SETOR"
+                            if (isTransferService) selectedTierGroupId else null,
+                            if (isNonPhysical) selectedServiceCashId else null,
+                            if (isTransferService) serviceDirection else "SETOR",
+                            productType
                         )
                         if (!showCloseButton && editingProduct == null) {
                             name = ""

@@ -9,6 +9,7 @@ import com.example.data.database.GeraiUnaDatabase
 import com.example.data.entity.CategoryEntity
 import com.example.data.entity.ProductEntity
 import com.example.data.entity.StockMovementEntity
+import com.example.data.entity.hasNonPhysicalStock
 import com.example.data.pricing.ProfitLossCalculator
 import com.example.data.pricing.ProfitLossPeriod
 import kotlinx.coroutines.Dispatchers
@@ -154,10 +155,10 @@ object ExcelProductReportManager {
                 if (it.isBlank()) 5.0 else parseFlexibleNumber(it).coerceAtLeast(0.0)
             }
             val rawType = cellAt(row, colMap.typeIdx).trim().uppercase(Locale.US)
-            val productType = if (rawType.contains("DIGITAL") || rawType.contains("PPOB") || rawType.contains("JASA")) {
-                "DIGITAL"
-            } else {
-                "FISIK"
+            val productType = when {
+                rawType.contains("TRANSFER") || rawType.contains("TARIK") || rawType.contains("BRILINK") -> "TRANSFER"
+                rawType.contains("DIGITAL") || rawType.contains("PPOB") || rawType.contains("JASA") -> "DIGITAL"
+                else -> "FISIK"
             }
             val brand = cellAt(row, colMap.brandIdx).trim()
             val rawDecimal = cellAt(row, colMap.decimalIdx).trim().lowercase(Locale.US)
@@ -238,6 +239,7 @@ object ExcelProductReportManager {
 
                 if (matched != null) {
                     if (updateExistingByBarcodeOrName) {
+                        val isNonPhysical = draft.productType == "DIGITAL" || draft.productType == "TRANSFER"
                         val updatedEntity = matched.copy(
                             barcode = draft.barcode.ifBlank { matched.barcode },
                             name = draft.name,
@@ -245,15 +247,22 @@ object ExcelProductReportManager {
                             baseUnit = draft.baseUnit,
                             purchasePrice = draft.purchasePrice,
                             sellingPrice = draft.sellingPrice,
-                            stock = draft.stock,
-                            minStock = draft.minStock,
+                            stock = if (isNonPhysical) 0.0 else draft.stock,
+                            minStock = if (isNonPhysical) 0.0 else draft.minStock,
                             productType = draft.productType,
+                            hasNoStock = isNonPhysical,
+                            isUnlimitedStock = isNonPhysical,
+                            isFlexiblePrice = when (draft.productType) {
+                                "TRANSFER" -> true
+                                "DIGITAL" -> false
+                                else -> matched.isFlexiblePrice
+                            },
                             brand = draft.brand.ifBlank { matched.brand },
                             allowDecimalQty = draft.allowDecimalQty || matched.allowDecimalQty,
                             isActive = true
                         )
                         productDao.updateProduct(updatedEntity)
-                        if (kotlin.math.abs(draft.stock - matched.stock) > 0.0001) {
+                        if (draft.productType == "FISIK" && kotlin.math.abs(draft.stock - matched.stock) > 0.0001) {
                             val diff = draft.stock - matched.stock
                             movementDao.insertMovement(
                                 StockMovementEntity(
@@ -278,6 +287,7 @@ object ExcelProductReportManager {
                         skipped++
                     }
                 } else {
+                    val isNonPhysical = draft.productType == "DIGITAL" || draft.productType == "TRANSFER"
                     val newProduct = ProductEntity(
                         barcode = draft.barcode,
                         name = draft.name,
@@ -285,13 +295,15 @@ object ExcelProductReportManager {
                         baseUnit = draft.baseUnit,
                         purchasePrice = draft.purchasePrice,
                         sellingPrice = draft.sellingPrice,
-                        stock = draft.stock,
-                        minStock = draft.minStock,
+                        stock = if (isNonPhysical) 0.0 else draft.stock,
+                        minStock = if (isNonPhysical) 0.0 else draft.minStock,
                         brand = draft.brand,
                         allowDecimalQty = draft.allowDecimalQty,
                         isActive = true,
                         productType = draft.productType,
-                        hasNoStock = draft.productType == "DIGITAL",
+                        hasNoStock = isNonPhysical,
+                        isUnlimitedStock = isNonPhysical,
+                        isFlexiblePrice = draft.productType == "TRANSFER",
                         createdAt = now
                     )
                     val newId = productDao.insertProduct(newProduct)
@@ -353,7 +365,7 @@ object ExcelProductReportManager {
                     cellStr("Harga Jual", style = 1),
                     cellStr("Stok", style = 1),
                     cellStr("Stok Minimal", style = 1),
-                    cellStr("Tipe (FISIK/DIGITAL)", style = 1),
+                    cellStr("Tipe (FISIK/DIGITAL/TRANSFER)", style = 1),
                     cellStr("Merek", style = 1),
                     cellStr("Boleh Desimal (YA/TIDAK)", style = 1)
                 ),
@@ -410,7 +422,7 @@ object ExcelProductReportManager {
                     cellStr("Harga Jual", style = 1),
                     cellStr("Stok", style = 1),
                     cellStr("Stok Minimal", style = 1),
-                    cellStr("Tipe (FISIK/DIGITAL)", style = 1),
+                    cellStr("Tipe (FISIK/DIGITAL/TRANSFER)", style = 1),
                     cellStr("Merek", style = 1),
                     cellStr("Boleh Desimal (YA/TIDAK)", style = 1)
                 )
@@ -653,8 +665,8 @@ object ExcelProductReportManager {
                     cellStr(p.baseUnit),
                     cellNum(p.purchasePrice),
                     cellNum(p.sellingPrice),
-                    cellNum(p.stock),
-                    cellNum((p.stock * p.purchasePrice).coerceAtLeast(0.0)),
+                    cellNum(if (p.hasNonPhysicalStock()) 0.0 else p.stock),
+                    cellNum(if (p.hasNonPhysicalStock()) 0.0 else (p.stock * p.purchasePrice).coerceAtLeast(0.0)),
                     cellStr(p.productType),
                     cellStr(if (p.isActive) "Aktif" else "Nonaktif")
                 )
