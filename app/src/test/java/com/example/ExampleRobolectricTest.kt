@@ -2308,4 +2308,97 @@ class ExampleRobolectricTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `test KasGo flexible schema handles UUID ids, total_price, nested items JSON, and arus_kas`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val tempDir = File(context.cacheDir, "kasgo_flex_test").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        try {
+            val now = System.currentTimeMillis()
+            val sqliteFile = File(tempDir, "kasgo_uuid_nested.db")
+            val db = android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(sqliteFile, null)
+            try {
+                // Uses String UUID PKs/FKs, total_price (not final_amount), and JSON-encoded items column!
+                db.execSQL("CREATE TABLE transactions (id TEXT PRIMARY KEY, no_nota TEXT, tanggal INTEGER, total_price REAL, total_modal REAL, status TEXT, items_json TEXT)")
+                db.execSQL(
+                    "INSERT INTO transactions VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    arrayOf(
+                        "uuid-trx-1",
+                        "TRX-U1",
+                        now,
+                        75000.0,
+                        0.0,
+                        "LUNAS",
+                        """[{"product_name":"Pulsa 50K","qty":1,"price":52000,"modal":50500},{"product_name":"Token 20K","qty":1,"price":23000,"modal":20500}]"""
+                    )
+                )
+                // Also transaction where header total_price is 0 and separate detail uses UUID FK!
+                db.execSQL(
+                    "INSERT INTO transactions VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    arrayOf("uuid-trx-2", "TRX-U2", now, 0.0, 0.0, "SELESAI", null)
+                )
+                db.execSQL("CREATE TABLE detail_transaksi (id TEXT PRIMARY KEY, transaction_id TEXT, nama_barang TEXT, qty REAL, harga_jual REAL, total REAL, hpp REAL)")
+                db.execSQL("INSERT INTO detail_transaksi VALUES ('d-1', 'uuid-trx-2', 'Teh Botol', 2, 5000, 10000, 3000)")
+                db.execSQL("CREATE TABLE arus_kas (id INTEGER PRIMARY KEY, tanggal INTEGER, type TEXT, amount REAL, keterangan TEXT)")
+                db.execSQL("INSERT INTO arus_kas VALUES (1, $now, 'PENGELUARAN', 2500, 'Plastik')")
+                db.execSQL("INSERT INTO arus_kas VALUES (2, $now, 'PEMASUKAN', 1500, 'Cashback')")
+            } finally {
+                db.close()
+            }
+
+            // When detail_transaksi exists as a separate table, let's verify uuid-trx-2 got summed from detail_transaksi
+            // Wait: in KasGoBackupReader, tableSaleItems takes precedence over embeddedSaleItems if tableSaleItems is non-empty!
+            // So let's also verify pure nested items_json works when detail_transaksi is absent:
+            val pureNestedFile = File(tempDir, "kasgo_pure_nested.db")
+            val db2 = android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(pureNestedFile, null)
+            try {
+                db2.execSQL("CREATE TABLE transactions (id TEXT PRIMARY KEY, kode_transaksi TEXT, tgl_transaksi INTEGER, total_harga REAL, status TEXT, items TEXT)")
+                db2.execSQL(
+                    "INSERT INTO transactions VALUES (?, ?, ?, ?, ?, ?)",
+                    arrayOf(
+                        "uuid-trx-a",
+                        "TRX-A",
+                        now,
+                        0.0,
+                        "SELESAI",
+                        """[{"nama_barang":"Kabel Data","qty":2,"harga":15000,"modal":9000}]"""
+                    )
+                )
+                db2.execSQL("CREATE TABLE arus_kas (id INTEGER PRIMARY KEY, tanggal INTEGER, keluar REAL, masuk REAL, keterangan TEXT)")
+                db2.execSQL("INSERT INTO arus_kas VALUES (1, $now, 2000, 0, 'Listrik')")
+                db2.execSQL("INSERT INTO arus_kas VALUES (2, $now, 0, 1000, 'Bonus')")
+            } finally {
+                db2.close()
+            }
+
+            val insp1 = com.example.data.backup.KasGoBackupReader.inspectUri(context, Uri.fromFile(sqliteFile))
+            assertEquals(2, insp1.sales.size)
+            val trx1 = insp1.sales.first { it.invoiceNumber == "TRX-U1" }
+            val trx2 = insp1.sales.first { it.invoiceNumber == "TRX-U2" }
+            assertEquals(75000.0, trx1.finalAmount, 0.01)
+            assertEquals(10000.0, trx2.finalAmount, 0.01)
+            assertEquals(1, insp1.expenses.size)
+            assertEquals(2500.0, insp1.expenses.first().amount, 0.01)
+            assertEquals(1, insp1.incomes.size)
+            assertEquals(1500.0, insp1.incomes.first().amount, 0.01)
+            assertTrue(insp1.tableDiagnostics.any { it.tableName == "transactions" && it.columns.contains("total_price") })
+
+            val insp2 = com.example.data.backup.KasGoBackupReader.inspectUri(context, Uri.fromFile(pureNestedFile))
+            assertEquals(1, insp2.sales.size)
+            assertEquals(30000.0, insp2.allTimeProfitLoss.netSales, 0.01)
+            assertEquals(18000.0, insp2.allTimeProfitLoss.cogs, 0.01)
+            assertEquals(11000.0, insp2.allTimeProfitLoss.netProfit, 0.01) // 30k - 18k + 1k - 2k
+
+            // Verify Indonesian & US formatted numbers
+            assertEquals(15000.0, com.example.data.backup.KasGoBackupReader.parseFlexibleDouble("Rp 15.000")!!, 0.01)
+            assertEquals(15000.0, com.example.data.backup.KasGoBackupReader.parseFlexibleDouble("15,000")!!, 0.01)
+            assertEquals(1250000.5, com.example.data.backup.KasGoBackupReader.parseFlexibleDouble("1.250.000,50")!!, 0.01)
+            assertEquals(1250000.5, com.example.data.backup.KasGoBackupReader.parseFlexibleDouble("1,250,000.50")!!, 0.01)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }

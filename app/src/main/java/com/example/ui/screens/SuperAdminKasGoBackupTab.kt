@@ -389,6 +389,41 @@ fun SuperAdminKasGoBackupTab(
 
             when (activeSubTab) {
                 "PNL" -> {
+                    if (inspection.sales.isNotEmpty() && inspection.allTimeProfitLoss.netSales <= 0.0) {
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = AmberWarningBg,
+                                border = BorderStroke(1.dp, AmberWarningBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "Ditemukan ${inspection.sales.size} transaksi, tetapi nilai nominal/omzet terbaca Rp 0",
+                                        fontWeight = FontWeight.Bold,
+                                        color = Slate900,
+                                        fontSize = 12.sp
+                                    )
+                                    val firstSaleDiag = inspection.tableDiagnostics.firstOrNull {
+                                        it.mappedRole.contains("Penjualan", true)
+                                    }
+                                    if (firstSaleDiag != null) {
+                                        Text(
+                                            text = "Tabel '${firstSaleDiag.tableName}' kolom: ${firstSaleDiag.columns.joinToString(", ")}",
+                                            color = Slate700,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                    TextButton(onClick = { activeSubTab = "TABLES" }) {
+                                        Text("Lihat Struktur & Contoh Baris Tabel", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
                     item {
                         KasGoAllTimeProfitLossCard(inspection = inspection)
                     }
@@ -776,11 +811,22 @@ fun SuperAdminKasGoBackupTab(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Default.Storage, contentDescription = null, tint = AccentBlue)
-                                    Text("Semua Tabel Terbaca di Backup (${inspection.rawTableCounts.size} tabel)", fontWeight = FontWeight.Bold, color = Slate900)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(Icons.Default.Storage, contentDescription = null, tint = AccentBlue)
+                                        Text(
+                                            "Struktur Tabel & Kolom Asli (${inspection.rawTableCounts.size} tabel)",
+                                            fontWeight = FontWeight.Bold,
+                                            color = Slate900,
+                                            fontSize = 13.sp
+                                        )
+                                    }
                                 }
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -804,6 +850,56 @@ fun SuperAdminKasGoBackupTab(
                                                 )
                                             }
                                         }
+                                }
+                                if (inspection.tableDiagnostics.isNotEmpty()) {
+                                    HorizontalDivider(color = BorderDefault)
+                                    inspection.tableDiagnostics.forEach { diag ->
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = BgCanvas,
+                                            border = BorderStroke(1.dp, BorderDefault),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Text(
+                                                        "${diag.tableName} (${diag.rowCount} baris)",
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Slate900,
+                                                        fontSize = 12.sp
+                                                    )
+                                                    Text(
+                                                        diag.mappedRole,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = AccentBlue,
+                                                        fontSize = 10.sp
+                                                    )
+                                                }
+                                                if (diag.columns.isNotEmpty()) {
+                                                    Text(
+                                                        "Kolom: ${diag.columns.joinToString(", ")}",
+                                                        color = Slate600,
+                                                        fontSize = 10.sp
+                                                    )
+                                                }
+                                                if (diag.sampleRowPreview.isNotBlank() && diag.sampleRowPreview != "(tabel kosong)") {
+                                                    Text(
+                                                        "Contoh #1: ${diag.sampleRowPreview}",
+                                                        color = Slate700,
+                                                        fontSize = 10.sp,
+                                                        maxLines = 4,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

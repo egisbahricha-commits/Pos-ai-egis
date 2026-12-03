@@ -27,6 +27,28 @@ import java.util.zip.ZipInputStream
  */
 object KasGoBackupReader {
 
+    private class TableIdResolver {
+        private val map = linkedMapOf<String, Long>()
+        private var nextId = 1L
+
+        fun register(rawId: String?): Long {
+            val clean = rawId?.trim().orEmpty()
+            if (clean.isBlank()) return nextId++
+            clean.toLongOrNull()?.takeIf { it > 0L }?.let { num ->
+                map.putIfAbsent(clean, num)
+                if (num >= nextId) nextId = num + 1L
+                return num
+            }
+            return map.getOrPut(clean) { nextId++ }
+        }
+
+        fun lookup(rawId: String?): Long? {
+            val clean = rawId?.trim().orEmpty()
+            if (clean.isBlank()) return null
+            return map[clean] ?: clean.toLongOrNull()
+        }
+    }
+
     private val dateFormats = listOf(
         "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
         "yyyy-MM-dd'T'HH:mm:ss'Z'",
@@ -242,8 +264,10 @@ object KasGoBackupReader {
             ?: root.optJSONObject("backup")
         val targetObj = innerTables ?: root
 
-        if (innerTables != null && root.has("meta")) {
-            root.optJSONObject("meta")?.let(manifestOut)
+        if (innerTables != null) {
+            (root.optJSONObject("manifest") ?: root.optJSONObject("meta") ?: root.optJSONObject("metadata"))?.let(manifestOut)
+        } else {
+            (root.optJSONObject("manifest") ?: root.optJSONObject("meta") ?: root.optJSONObject("metadata"))?.let(manifestOut)
         }
 
         val keys = targetObj.keys()
@@ -272,269 +296,572 @@ object KasGoBackupReader {
         rawTables: Map<String, List<JSONObject>>
     ): KasGoBackupInspection {
         val rawCounts = rawTables.mapValues { it.value.size }
+        val tableRoles = linkedMapOf<String, String>()
 
-        val categories = pickRows(rawTables, "categories", "kategori", "kategori_barang", "product_categories")
-            .mapIndexed { idx, o ->
-                CategoryEntity(
-                    id = optLong(o, "id", "category_id", "categoryId", "id_kategori") ?: (idx + 1L),
-                    name = optStr(o, "name", "nama", "nama_kategori", "category_name", "title").ifBlank { "Umum" },
-                    icon = optStr(o, "icon", "ikon").ifBlank { "tag" }
-                )
-            }
+        val catIds = TableIdResolver()
+        val prodIds = TableIdResolver()
+        val custIds = TableIdResolver()
+        val supIds = TableIdResolver()
+        val cashIds = TableIdResolver()
+        val saleIds = TableIdResolver()
+        val purIds = TableIdResolver()
+
+        val categories = pickRows(
+            rawTables, tableRoles, "Kategori",
+            "categories", "category", "kategori", "kategori_barang", "kategori_produk", "product_categories", "item_categories"
+        ).map { o ->
+            val rawId = optRawId(o, "id", "categoryId", "idKategori")
+            CategoryEntity(
+                id = catIds.register(rawId),
+                name = optStr(o, "name", "nama", "namaKategori", "categoryName", "title").ifBlank { "Umum" },
+                icon = optStr(o, "icon", "ikon").ifBlank { "tag" }
+            )
+        }
         val categoryNameById = categories.associate { it.id to it.name }
 
-        val products = pickRows(rawTables, "products", "barang", "items", "produk", "master_barang", "dt_barang")
-            .mapIndexed { idx, o ->
-                val catId = optLong(o, "categoryId", "category_id", "id_kategori")
-                val catName = optStr(o, "category", "kategori", "category_name", "nama_kategori")
-                    .ifBlank { if (catId != null) categoryNameById[catId].orEmpty() else "" }
-                    .ifBlank { "Umum" }
-                val typeRaw = optStr(o, "productType", "product_type", "tipe", "jenis", "type")
-                val productType = if (typeRaw.contains("DIGITAL", true) || typeRaw.contains("PPOB", true) || typeRaw.contains("JASA", true)) {
-                    "DIGITAL"
-                } else {
-                    "FISIK"
-                }
-                ProductEntity(
-                    id = optLong(o, "id", "product_id", "productId", "id_barang") ?: (idx + 1L),
-                    barcode = optStr(o, "barcode", "kode", "kode_barcode", "sku", "code"),
-                    name = optStr(o, "name", "nama", "nama_barang", "product_name", "title").ifBlank { "Produk #${idx + 1}" },
-                    category = catName,
-                    baseUnit = optStr(o, "baseUnit", "base_unit", "unit", "satuan").ifBlank { "pcs" },
-                    purchasePrice = optDouble(o, "purchasePrice", "purchase_price", "harga_beli", "harga_modal", "modal", "cost", "hpp") ?: 0.0,
-                    sellingPrice = optDouble(o, "sellingPrice", "selling_price", "harga_jual", "price", "harga") ?: 0.0,
-                    stock = optDouble(o, "stock", "stok", "qty", "jumlah_stok") ?: 0.0,
-                    minStock = optDouble(o, "minStock", "min_stock", "stok_minimal") ?: 5.0,
-                    brand = optStr(o, "brand", "merek", "merk"),
-                    isActive = optBool(o, "isActive", "is_active", "aktif", default = true),
-                    productType = productType,
-                    isUnlimitedStock = optBool(o, "isUnlimitedStock", "is_unlimited_stock", "unlimited_stock", default = false),
-                    isFlexiblePrice = optBool(o, "isFlexiblePrice", "is_flexible_price", default = false),
-                    hasNoStock = optBool(o, "hasNoStock", "has_no_stock", "tanpa_stok", default = false),
-                    allowDecimalQty = optBool(o, "allowDecimalQty", "allow_decimal_qty", "desimal", default = false)
-                )
+        val products = pickRows(
+            rawTables, tableRoles, "Produk",
+            "products", "product", "barang", "items", "item", "produk", "master_barang", "dt_barang",
+            "goods", "menus", "menu", "daftar_barang", "stok_barang", "ppob_products", "digital_products"
+        ).mapIndexed { idx, o ->
+            val rawProdId = optRawId(o, "id", "productId", "idBarang", "sku")
+            val rawCatId = optRawId(o, "categoryId", "idKategori")
+            val resolvedCatId = catIds.lookup(rawCatId)
+            val catName = optStr(o, "category", "kategori", "categoryName", "namaKategori")
+                .ifBlank { resolvedCatId?.let { categoryNameById[it] }.orEmpty() }
+                .ifBlank { "Umum" }
+            val typeRaw = optStr(o, "productType", "tipe", "jenis", "type")
+            val productType = if (typeRaw.contains("DIGITAL", true) || typeRaw.contains("PPOB", true) || typeRaw.contains("JASA", true)) {
+                "DIGITAL"
+            } else {
+                "FISIK"
             }
+            ProductEntity(
+                id = prodIds.register(rawProdId),
+                barcode = optStr(o, "barcode", "kode", "kodeBarcode", "sku", "code"),
+                name = optStr(o, "name", "nama", "namaBarang", "productName", "title", "itemName").ifBlank { "Produk #${idx + 1}" },
+                category = catName,
+                baseUnit = optStr(o, "baseUnit", "unit", "satuan").ifBlank { "pcs" },
+                purchasePrice = optDouble(o, "purchasePrice", "hargaBeli", "hargaModal", "modal", "cost", "hpp", "buyPrice", "beli") ?: 0.0,
+                sellingPrice = optDouble(o, "sellingPrice", "hargaJual", "price", "harga", "sellPrice", "jual") ?: 0.0,
+                stock = optDouble(o, "stock", "stok", "qty", "jumlahStok", "quantity") ?: 0.0,
+                minStock = optDouble(o, "minStock", "stokMinimal") ?: 5.0,
+                brand = optStr(o, "brand", "merek", "merk"),
+                isActive = optBool(o, "isActive", "aktif", default = true),
+                productType = productType,
+                isUnlimitedStock = optBool(o, "isUnlimitedStock", "unlimitedStock", default = false),
+                isFlexiblePrice = optBool(o, "isFlexiblePrice", default = false),
+                hasNoStock = optBool(o, "hasNoStock", "tanpaStok", default = false),
+                allowDecimalQty = optBool(o, "allowDecimalQty", "desimal", default = false)
+            )
+        }
         val productById = products.associateBy { it.id }
 
-        val customers = pickRows(rawTables, "customers", "pelanggan", "member", "members")
-            .mapIndexed { idx, o ->
-                CustomerEntity(
-                    id = optLong(o, "id", "customer_id", "customerId", "id_pelanggan") ?: (idx + 1L),
-                    name = optStr(o, "name", "nama", "nama_pelanggan").ifBlank { "Pelanggan #${idx + 1}" },
-                    phone = optStr(o, "phone", "no_hp", "telepon", "hp", "whatsapp"),
-                    address = optStr(o, "address", "alamat"),
-                    notes = optStr(o, "notes", "catatan", "keterangan"),
-                    totalReceivable = optDouble(o, "totalReceivable", "total_receivable", "piutang", "kasbon", "utang") ?: 0.0,
-                    depositBalance = optDouble(o, "depositBalance", "deposit_balance", "saldo_deposit", "deposit") ?: 0.0,
-                    loyaltyPoints = (optDouble(o, "loyaltyPoints", "loyalty_points", "poin", "points") ?: 0.0).toInt()
-                )
-            }
+        val customers = pickRows(
+            rawTables, tableRoles, "Pelanggan",
+            "customers", "customer", "pelanggan", "member", "members", "pembeli"
+        ).mapIndexed { idx, o ->
+            CustomerEntity(
+                id = custIds.register(optRawId(o, "id", "customerId", "idPelanggan")),
+                name = optStr(o, "name", "nama", "namaPelanggan").ifBlank { "Pelanggan #${idx + 1}" },
+                phone = optStr(o, "phone", "noHp", "telepon", "hp", "whatsapp"),
+                address = optStr(o, "address", "alamat"),
+                notes = optStr(o, "notes", "catatan", "keterangan"),
+                totalReceivable = optDouble(o, "totalReceivable", "piutang", "kasbon", "utang", "receivable") ?: 0.0,
+                depositBalance = optDouble(o, "depositBalance", "saldoDeposit", "deposit") ?: 0.0,
+                loyaltyPoints = (optDouble(o, "loyaltyPoints", "poin", "points") ?: 0.0).toInt()
+            )
+        }
 
-        val suppliers = pickRows(rawTables, "suppliers", "pemasok", "distributor", "vendor")
-            .mapIndexed { idx, o ->
-                SupplierEntity(
-                    id = optLong(o, "id", "supplier_id", "supplierId", "id_pemasok") ?: (idx + 1L),
-                    name = optStr(o, "name", "nama", "nama_pemasok", "nama_supplier").ifBlank { "Pemasok #${idx + 1}" },
-                    phone = optStr(o, "phone", "no_hp", "telepon", "hp"),
-                    address = optStr(o, "address", "alamat"),
-                    notes = optStr(o, "notes", "catatan", "keterangan"),
-                    totalDebt = optDouble(o, "totalDebt", "total_debt", "utang", "hutang") ?: 0.0
-                )
-            }
+        val suppliers = pickRows(
+            rawTables, tableRoles, "Pemasok",
+            "suppliers", "supplier", "pemasok", "distributor", "vendor", "vendors"
+        ).mapIndexed { idx, o ->
+            SupplierEntity(
+                id = supIds.register(optRawId(o, "id", "supplierId", "idPemasok")),
+                name = optStr(o, "name", "nama", "namaPemasok", "namaSupplier").ifBlank { "Pemasok #${idx + 1}" },
+                phone = optStr(o, "phone", "noHp", "telepon", "hp"),
+                address = optStr(o, "address", "alamat"),
+                notes = optStr(o, "notes", "catatan", "keterangan"),
+                totalDebt = optDouble(o, "totalDebt", "utang", "hutang", "debt") ?: 0.0
+            )
+        }
 
-        val sales = pickRows(rawTables, "sales", "penjualan", "transaksi", "transactions", "nota", "orders", "header_transaksi")
-            .mapIndexed { idx, o ->
-                val rawSubtotal = optDouble(o, "subtotal", "sub_total")
-                val rawFinal = optDouble(o, "finalAmount", "final_amount", "total", "grand_total", "total_bayar", "total_amount", "net_total")
-                val discount = optDouble(o, "discount", "diskon", "potongan") ?: 0.0
-                val promoDiscount = optDouble(o, "promoDiscount", "promo_discount", "diskon_promo") ?: 0.0
-                val storeAdmin = optDouble(o, "storeAdminFee", "store_admin_fee", "admin_toko", "biaya_admin", "admin_fee") ?: 0.0
-                val providerAdmin = optDouble(o, "providerAdminFee", "provider_admin_fee", "admin_provider", "biaya_provider") ?: 0.0
-                val agentComm = optDouble(o, "agentCommission", "agent_commission", "komisi", "komisi_agen") ?: 0.0
-                val tax = optDouble(o, "tax", "pajak", "ppn") ?: 0.0
-                val shipping = optDouble(o, "shippingCost", "shipping_cost", "ongkir") ?: 0.0
-                val additional = optDouble(o, "additionalFee", "additional_fee", "biaya_lain") ?: 0.0
-                val finalAmount = rawFinal ?: ((rawSubtotal ?: 0.0) + storeAdmin + tax + shipping + additional - discount - promoDiscount).coerceAtLeast(0.0)
-                val subtotal = rawSubtotal ?: (finalAmount + discount + promoDiscount - storeAdmin - tax - shipping - additional).coerceAtLeast(0.0)
-                val statusRaw = optStr(o, "status", "status_transaksi").ifBlank { "COMPLETED" }.uppercase(Locale.US)
-                val normalizedStatus = when {
-                    statusRaw.contains("CANCEL") || statusRaw.contains("BATAL") || statusRaw.contains("VOID") -> "CANCELLED"
-                    statusRaw.contains("REFUND") || statusRaw.contains("RETUR") -> "REFUNDED"
-                    else -> "COMPLETED"
+        val cashAccounts = pickRows(
+            rawTables, tableRoles, "Akun Kas",
+            "cash_accounts", "cash_account", "kas", "akun_kas", "wallets", "wallet", "dompet", "rekening", "accounts", "saldo_kas"
+        ).mapIndexed { idx, o ->
+            CashAccountEntity(
+                id = cashIds.register(optRawId(o, "id", "cashAccountId", "accountId", "idKas")),
+                accountName = optStr(o, "accountName", "name", "nama", "namaKas", "walletName").ifBlank { "Kas #${idx + 1}" },
+                balance = optDouble(o, "balance", "saldo", "nominal", "amount") ?: 0.0,
+                accountType = optStr(o, "accountType", "type", "tipe").ifBlank { "CASH" },
+                isActive = optBool(o, "isActive", "aktif", default = true),
+                notes = optStr(o, "notes", "catatan", "keterangan"),
+                isDefault = optBool(o, "isDefault", default = idx == 0)
+            )
+        }
+
+        val rawSalesRows = pickRows(
+            rawTables, tableRoles, "Penjualan / Transaksi",
+            "sales", "sale", "penjualan", "transaksi", "transaction", "transactions", "nota",
+            "orders", "order", "header_transaksi", "trx", "riwayat_transaksi", "riwayat_penjualan",
+            "sales_history", "kasir_transaksi", "pos_transactions", "invoices"
+        )
+        val rawExpensesFromTransactions = mutableListOf<ExpenseEntity>()
+        val rawIncomesFromTransactions = mutableListOf<IncomeEntity>()
+        val embeddedSaleItems = mutableListOf<SaleItemEntity>()
+        val saleIdByInvoice = linkedMapOf<String, Long>()
+        val saleDirectCosts = linkedMapOf<Long, Double>()
+        val saleDirectProfits = linkedMapOf<Long, Double>()
+
+        val parsedSalesHeader = mutableListOf<SaleEntity>()
+        rawSalesRows.forEachIndexed { idx, o ->
+            val trxKind = optStr(o, "transactionType", "trxType", "jenisTransaksi", "flowType", "cashFlowType", "categoryType")
+                .uppercase(Locale.US)
+            if (trxKind == "EXPENSE" || trxKind == "PENGELUARAN" || trxKind == "OUT" || trxKind == "KELUAR") {
+                val amt = optDouble(o, "amount", "finalAmount", "total", "nominal", "jumlah", "totalBayar") ?: 0.0
+                if (amt > 0.0) {
+                    rawExpensesFromTransactions.add(
+                        ExpenseEntity(
+                            id = idx + 1L,
+                            category = optStr(o, "category", "kategori", "title", "name", "notes").ifBlank { "Operasional" },
+                            amount = amt,
+                            date = optDateMillis(o, "date", "tanggal", "tgl", "createdAt", "timestamp", "waktu") ?: System.currentTimeMillis(),
+                            notes = optStr(o, "notes", "catatan", "keterangan"),
+                            paymentSource = optStr(o, "paymentMethod", "sumberKas").ifBlank { "Kas Toko" }
+                        )
+                    )
                 }
+                return@forEachIndexed
+            } else if (trxKind == "INCOME" || trxKind == "PEMASUKAN" || trxKind == "IN" || trxKind == "MASUK") {
+                val amt = optDouble(o, "amount", "finalAmount", "total", "nominal", "jumlah", "totalBayar") ?: 0.0
+                if (amt > 0.0) {
+                    rawIncomesFromTransactions.add(
+                        IncomeEntity(
+                            id = idx + 1L,
+                            source = optStr(o, "source", "sumber", "category", "kategori", "notes").ifBlank { "Pemasukan" },
+                            amount = amt,
+                            date = optDateMillis(o, "date", "tanggal", "tgl", "createdAt", "timestamp", "waktu") ?: System.currentTimeMillis(),
+                            notes = optStr(o, "notes", "catatan", "keterangan")
+                        )
+                    )
+                }
+                return@forEachIndexed
+            }
+
+            val rawSaleId = optRawId(o, "id", "saleId", "transactionId", "idTransaksi", "trxId", "orderId")
+            val saleId = saleIds.register(rawSaleId)
+            val invoice = optStr(
+                o, "invoiceNumber", "invoice", "noNota", "noFaktur", "kodeTransaksi",
+                "receiptNumber", "trxCode", "orderCode", "nota"
+            ).ifBlank { "KG-${idx + 1}" }
+            saleIdByInvoice[invoice.lowercase(Locale.US)] = saleId
+
+            val rawSubtotal = optDouble(
+                o, "subtotal", "subTotal", "totalKotor", "bruto", "grossAmount",
+                "grossTotal", "totalSebelumDiskon", "totalItem", "itemsTotal"
+            )
+            val rawFinal = optDouble(
+                o,
+                "finalAmount", "total", "grandTotal", "totalBayar", "totalAmount", "netTotal",
+                "netAmount", "totalPrice", "totalHarga", "totalBelanja", "totalTagihan",
+                "totalTransaksi", "totalPenjualan", "totalPembayaran", "totalNominal",
+                "hargaTotal", "jumlahTotal", "amount", "nominal", "billAmount", "totalBiaya",
+                "dibayarTotal", "revenue", "omzet"
+            )
+            val discount = optDouble(o, "discount", "diskon", "potongan", "totalDiscount", "discountAmount") ?: 0.0
+            val promoDiscount = optDouble(o, "promoDiscount", "diskonPromo") ?: 0.0
+            val storeAdmin = optDouble(o, "storeAdminFee", "adminToko", "biayaAdmin", "adminFee", "feeAdmin", "jasa") ?: 0.0
+            val providerAdmin = optDouble(o, "providerAdminFee", "adminProvider", "biayaProvider") ?: 0.0
+            val agentComm = optDouble(o, "agentCommission", "komisi", "komisiAgen") ?: 0.0
+            val tax = optDouble(o, "tax", "pajak", "ppn") ?: 0.0
+            val shipping = optDouble(o, "shippingCost", "ongkir", "shipping") ?: 0.0
+            val additional = optDouble(o, "additionalFee", "biayaLain", "serviceFee") ?: 0.0
+            val amountPaid = optDouble(o, "amountPaid", "bayar", "dibayar", "uangBayar", "payAmount", "paidAmount", "cashPaid")
+            val changeAmt = optDouble(o, "changeAmount", "kembalian", "kembali", "change") ?: 0.0
+
+            val computedFinal = rawFinal ?: rawSubtotal?.let {
+                (it + storeAdmin + tax + shipping + additional - discount - promoDiscount).coerceAtLeast(0.0)
+            } ?: amountPaid?.let { (it - changeAmt).coerceAtLeast(0.0) } ?: 0.0
+            val computedSubtotal = rawSubtotal
+                ?: (computedFinal + discount + promoDiscount - storeAdmin - tax - shipping - additional).coerceAtLeast(0.0)
+
+            optDouble(o, "totalCost", "totalModal", "modal", "hpp", "totalHpp", "cogs", "cost", "hargaModal", "totalBeli")
+                ?.takeIf { it > 0.0 }?.let { saleDirectCosts[saleId] = it }
+            optDouble(o, "totalProfit", "profit", "laba", "untung", "netProfit", "keuntungan", "margin")
+                ?.let { saleDirectProfits[saleId] = it }
+
+            val statusRaw = optStr(o, "status", "statusTransaksi").ifBlank { "COMPLETED" }.uppercase(Locale.US)
+            val normalizedStatus = when {
+                statusRaw.contains("CANCEL") || statusRaw.contains("BATAL") || statusRaw.contains("VOID") -> "CANCELLED"
+                statusRaw.contains("REFUND") || statusRaw.contains("RETUR") -> "REFUNDED"
+                else -> "COMPLETED"
+            }
+
+            // Parse nested items array or JSON-string column inside the sale row itself
+            val nestedArr = optNestedArray(
+                o, "items", "saleItems", "transactionItems", "details", "detail", "products",
+                "cart", "cartItems", "orderItems", "lineItems", "itemsJson", "detailsJson", "cartJson"
+            )
+            if (nestedArr != null) {
+                for (j in 0 until nestedArr.length()) {
+                    nestedArr.optJSONObject(j)?.let { itemObj ->
+                        embeddedSaleItems.add(
+                            parseSaleItemObject(
+                                o = itemObj,
+                                fallbackIndex = embeddedSaleItems.size,
+                                resolvedSaleId = saleId,
+                                prodIds = prodIds,
+                                productById = productById
+                            )
+                        )
+                    }
+                }
+            }
+
+            parsedSalesHeader.add(
                 SaleEntity(
-                    id = optLong(o, "id", "sale_id", "saleId", "transaction_id", "id_transaksi") ?: (idx + 1L),
-                    invoiceNumber = optStr(o, "invoiceNumber", "invoice_number", "invoice", "no_nota", "no_faktur", "kode_transaksi").ifBlank { "KG-${idx + 1}" },
-                    date = optDateMillis(o, "date", "tanggal", "tgl", "created_at", "createdAt", "timestamp", "waktu") ?: System.currentTimeMillis(),
-                    cashierName = optStr(o, "cashierName", "cashier_name", "kasir", "nama_kasir").ifBlank { "Kasir" },
-                    customerId = optLong(o, "customerId", "customer_id", "id_pelanggan"),
-                    customerName = optStr(o, "customerName", "customer_name", "pelanggan", "nama_pelanggan").ifBlank { "Pelanggan Umum" },
-                    subtotal = subtotal,
+                    id = saleId,
+                    invoiceNumber = invoice,
+                    date = optDateMillis(
+                        o, "date", "tanggal", "tgl", "tglTransaksi", "tanggalTransaksi",
+                        "createdAt", "timestamp", "waktu", "waktuTransaksi", "trxDate", "saleDate", "transactionDate"
+                    ) ?: System.currentTimeMillis(),
+                    cashierName = optStr(o, "cashierName", "kasir", "namaKasir", "cashier", "userName").ifBlank { "Kasir" },
+                    customerId = custIds.lookup(optRawId(o, "customerId", "idPelanggan")),
+                    customerName = optStr(o, "customerName", "pelanggan", "namaPelanggan").ifBlank { "Pelanggan Umum" },
+                    subtotal = computedSubtotal,
                     discount = discount,
                     tax = tax,
-                    finalAmount = finalAmount,
-                    paymentMethod = optStr(o, "paymentMethod", "payment_method", "metode_bayar", "pembayaran", "payment").ifBlank { "TUNAI" },
-                    amountPaid = optDouble(o, "amountPaid", "amount_paid", "bayar", "dibayar", "uang_bayar") ?: finalAmount,
-                    changeAmount = optDouble(o, "changeAmount", "change_amount", "kembalian", "kembali") ?: 0.0,
+                    finalAmount = computedFinal,
+                    paymentMethod = optStr(o, "paymentMethod", "metodeBayar", "pembayaran", "payment", "metode").ifBlank { "TUNAI" },
+                    amountPaid = amountPaid ?: computedFinal,
+                    changeAmount = changeAmt,
                     status = normalizedStatus,
                     notes = optStr(o, "notes", "catatan", "keterangan"),
                     storeAdminFee = storeAdmin,
                     providerAdminFee = providerAdmin,
                     agentCommission = agentComm,
-                    cashAccountId = optLong(o, "cashAccountId", "cash_account_id", "kas_id"),
+                    cashAccountId = cashIds.lookup(optRawId(o, "cashAccountId", "kasId", "accountId")),
                     shippingCost = shipping,
                     additionalFee = additional,
                     promoDiscount = promoDiscount
                 )
-            }
-
-        val saleItems = pickRows(rawTables, "sale_items", "detail_penjualan", "transaction_items", "transaksi_detail", "items_penjualan", "order_items")
-            .mapIndexed { idx, o ->
-                val pId = optLong(o, "productId", "product_id", "barang_id", "id_barang") ?: 0L
-                val matchedProd = productById[pId]
-                val qty = optDouble(o, "quantity", "qty", "jumlah") ?: 1.0
-                val unitPrice = optDouble(o, "unitPrice", "unit_price", "harga_jual", "harga", "price") ?: matchedProd?.sellingPrice ?: 0.0
-                val subtotal = optDouble(o, "subtotal", "total", "total_harga") ?: (unitPrice * qty)
-                val costSnap = optDouble(o, "purchasePriceSnapshot", "purchase_price_snapshot", "harga_beli", "harga_modal", "modal", "cost", "hpp")
-                    ?: matchedProd?.purchasePrice ?: 0.0
-                SaleItemEntity(
-                    id = optLong(o, "id") ?: (idx + 1L),
-                    saleId = optLong(o, "saleId", "sale_id", "transaction_id", "id_transaksi", "penjualan_id") ?: 0L,
-                    productId = pId,
-                    productName = optStr(o, "productName", "product_name", "nama_barang", "name").ifBlank { matchedProd?.name ?: "Produk" },
-                    quantity = qty,
-                    unit = optStr(o, "unit", "satuan").ifBlank { matchedProd?.baseUnit ?: "pcs" },
-                    unitPrice = unitPrice,
-                    subtotal = subtotal,
-                    purchasePriceSnapshot = costSnap,
-                    variantName = optStr(o, "variantName", "variant_name", "varian"),
-                    serviceNominal = optDouble(o, "serviceNominal", "service_nominal", "nominal"),
-                    storeAdminFee = optDouble(o, "storeAdminFee", "store_admin_fee", "admin_toko", "biaya_admin") ?: 0.0,
-                    providerAdminFee = optDouble(o, "providerAdminFee", "provider_admin_fee", "admin_provider") ?: 0.0,
-                    agentCommission = optDouble(o, "agentCommission", "agent_commission", "komisi") ?: 0.0
-                )
-            }
-
-        val purchases = pickRows(rawTables, "purchases", "pembelian", "kulakan", "restock")
-            .mapIndexed { idx, o ->
-                val subtotal = optDouble(o, "subtotal", "sub_total") ?: 0.0
-                val finalAmt = optDouble(o, "finalAmount", "final_amount", "total", "grand_total", "total_bayar") ?: subtotal
-                PurchaseEntity(
-                    id = optLong(o, "id", "purchase_id", "id_pembelian") ?: (idx + 1L),
-                    invoiceNumber = optStr(o, "invoiceNumber", "invoice_number", "no_faktur", "invoice").ifBlank { "PO-${idx + 1}" },
-                    date = optDateMillis(o, "date", "tanggal", "created_at", "timestamp") ?: System.currentTimeMillis(),
-                    supplierId = optLong(o, "supplierId", "supplier_id", "id_pemasok"),
-                    supplierName = optStr(o, "supplierName", "supplier_name", "nama_supplier", "pemasok").ifBlank { "Pemasok Umum" },
-                    subtotal = if (subtotal > 0.0) subtotal else finalAmt,
-                    discount = optDouble(o, "discount", "diskon") ?: 0.0,
-                    additionalCost = optDouble(o, "additionalCost", "additional_cost", "biaya_lain", "ongkir") ?: 0.0,
-                    finalAmount = finalAmt,
-                    paymentMethod = optStr(o, "paymentMethod", "payment_method", "metode_bayar").ifBlank { "TUNAI" },
-                    paymentStatus = optStr(o, "paymentStatus", "payment_status", "status_bayar").ifBlank { "LUNAS" },
-                    status = optStr(o, "status").ifBlank { "DITERIMA" },
-                    notes = optStr(o, "notes", "catatan", "keterangan")
-                )
-            }
-
-        val purchaseItems = pickRows(rawTables, "purchase_items", "detail_pembelian", "kulakan_detail")
-            .mapIndexed { idx, o ->
-                val qty = optDouble(o, "quantity", "qty", "jumlah") ?: 1.0
-                val cost = optDouble(o, "purchasePrice", "purchase_price", "harga_beli", "harga", "modal") ?: 0.0
-                PurchaseItemEntity(
-                    id = optLong(o, "id") ?: (idx + 1L),
-                    purchaseId = optLong(o, "purchaseId", "purchase_id", "pembelian_id", "id_pembelian") ?: 0L,
-                    productId = optLong(o, "productId", "product_id", "barang_id") ?: 0L,
-                    productName = optStr(o, "productName", "product_name", "nama_barang", "name").ifBlank { "Barang" },
-                    quantity = qty,
-                    unit = optStr(o, "unit", "satuan").ifBlank { "pcs" },
-                    purchasePrice = cost,
-                    subtotal = optDouble(o, "subtotal", "total") ?: (qty * cost)
-                )
-            }
-
-        val expenses = pickRows(rawTables, "expenses", "pengeluaran", "biaya", "operasional", "kas_keluar")
-            .mapIndexed { idx, o ->
-                ExpenseEntity(
-                    id = optLong(o, "id") ?: (idx + 1L),
-                    category = optStr(o, "category", "kategori", "nama", "name", "judul").ifBlank { "Operasional" },
-                    amount = optDouble(o, "amount", "jumlah", "nominal", "total", "biaya") ?: 0.0,
-                    date = optDateMillis(o, "date", "tanggal", "created_at", "timestamp") ?: System.currentTimeMillis(),
-                    notes = optStr(o, "notes", "catatan", "keterangan", "deskripsi"),
-                    paymentSource = optStr(o, "paymentSource", "payment_source", "sumber_kas").ifBlank { "Kas Toko" },
-                    recordedBy = optStr(o, "recordedBy", "recorded_by", "oleh", "user").ifBlank { "Admin" }
-                )
-            }
-
-        val incomes = pickRows(rawTables, "incomes", "pendapatan", "pemasukan", "pemasukan_lain", "kas_masuk")
-            .mapIndexed { idx, o ->
-                IncomeEntity(
-                    id = optLong(o, "id") ?: (idx + 1L),
-                    source = optStr(o, "source", "sumber", "kategori", "nama", "name").ifBlank { "Lainnya" },
-                    amount = optDouble(o, "amount", "jumlah", "nominal", "total") ?: 0.0,
-                    date = optDateMillis(o, "date", "tanggal", "created_at", "timestamp") ?: System.currentTimeMillis(),
-                    notes = optStr(o, "notes", "catatan", "keterangan"),
-                    recordedBy = optStr(o, "recordedBy", "recorded_by", "oleh", "user").ifBlank { "Admin" }
-                )
-            }
-
-        val cashAccounts = pickRows(rawTables, "cash_accounts", "kas", "akun_kas", "wallets", "dompet", "rekening")
-            .mapIndexed { idx, o ->
-                CashAccountEntity(
-                    id = optLong(o, "id") ?: (idx + 1L),
-                    accountName = optStr(o, "accountName", "account_name", "name", "nama", "nama_kas").ifBlank { "Kas #${idx + 1}" },
-                    balance = optDouble(o, "balance", "saldo", "nominal") ?: 0.0,
-                    accountType = optStr(o, "accountType", "account_type", "type", "tipe").ifBlank { "CASH" },
-                    isActive = optBool(o, "isActive", "is_active", "aktif", default = true),
-                    notes = optStr(o, "notes", "catatan", "keterangan"),
-                    isDefault = optBool(o, "isDefault", "is_default", default = idx == 0)
-                )
-            }
-
-        val cashTransfers = pickRows(rawTables, "cash_transfers", "transfer_kas", "mutasi_transfer")
-            .mapIndexed { idx, o ->
-                CashTransferEntity(
-                    id = optLong(o, "id") ?: (idx + 1L),
-                    fromAccountId = optLong(o, "fromAccountId", "from_account_id", "dari_kas_id") ?: 0L,
-                    fromAccountName = optStr(o, "fromAccountName", "from_account_name", "dari_kas").ifBlank { "Kas Asal" },
-                    toAccountId = optLong(o, "toAccountId", "to_account_id", "ke_kas_id") ?: 0L,
-                    toAccountName = optStr(o, "toAccountName", "to_account_name", "ke_kas").ifBlank { "Kas Tujuan" },
-                    amount = optDouble(o, "amount", "jumlah", "nominal") ?: 0.0,
-                    notes = optStr(o, "notes", "catatan", "keterangan"),
-                    date = optDateMillis(o, "date", "tanggal", "created_at") ?: System.currentTimeMillis()
-                )
-            }
-
-        val debtPayments = pickRows(rawTables, "debt_payments", "pembayaran_utang", "bayar_utang", "bayar_piutang")
-            .mapIndexed { idx, o ->
-                DebtPaymentEntity(
-                    id = optLong(o, "id") ?: (idx + 1L),
-                    type = optStr(o, "type", "tipe", "jenis").ifBlank { "PIUTANG_PELANGGAN" },
-                    referenceInvoice = optStr(o, "referenceInvoice", "reference_invoice", "no_nota"),
-                    partyId = optLong(o, "partyId", "party_id"),
-                    partyName = optStr(o, "partyName", "party_name", "nama").ifBlank { "-" },
-                    amount = optDouble(o, "amount", "jumlah", "nominal") ?: 0.0,
-                    date = optDateMillis(o, "date", "tanggal", "created_at") ?: System.currentTimeMillis(),
-                    paymentMethod = optStr(o, "paymentMethod", "payment_method", "metode_bayar").ifBlank { "TUNAI" },
-                    notes = optStr(o, "notes", "catatan")
-                )
-            }
-
-        val storeRow = pickRows(rawTables, "store_profiles", "store_profile", "toko", "profile", "store")
-            .firstOrNull()
-        val storeProfile = storeRow?.let { o ->
-            StoreProfileEntity(
-                id = optLong(o, "id") ?: 1L,
-                name = optStr(o, "name", "nama", "nama_toko", "storeName", "store_name").ifBlank { "Toko KasGo" },
-                address = optStr(o, "address", "alamat"),
-                phone = optStr(o, "phone", "no_hp", "telepon", "hp"),
-                businessType = optStr(o, "businessType", "business_type", "tipe_usaha").ifBlank { "keduanya" },
-                receiptFooter = optStr(o, "receiptFooter", "receipt_footer", "footer_struk").ifBlank { "Terima kasih!" }
             )
         }
 
-        val appVersion = manifest?.let { optStr(it, "appVersion", "app_version", "version") }.orEmpty()
-        val storeHint = manifest?.let { optStr(it, "storeName", "store_name", "storeNameHint", "toko") }.orEmpty()
-        val createdAt = manifest?.let { optDateMillis(it, "createdAtMillis", "created_at", "timestamp") } ?: 0L
+        val tableSaleItems = pickRows(
+            rawTables, tableRoles, "Detail Penjualan",
+            "sale_items", "sale_item", "detail_penjualan", "penjualan_detail", "transaction_items",
+            "transaction_item", "transaksi_detail", "detail_transaksi", "items_penjualan",
+            "order_items", "order_item", "cart_items", "trx_items", "trx_detail", "invoice_items"
+        ).mapIndexed { idx, o ->
+            val rawFkSale = optRawId(o, "saleId", "transactionId", "idTransaksi", "penjualanId", "trxId", "orderId")
+            val fkInvoice = optStr(o, "invoiceNumber", "invoice", "noNota", "kodeTransaksi").lowercase(Locale.US)
+            val resolvedSaleId = saleIds.lookup(rawFkSale) ?: saleIdByInvoice[fkInvoice] ?: 0L
+            parseSaleItemObject(
+                o = o,
+                fallbackIndex = idx,
+                resolvedSaleId = resolvedSaleId,
+                prodIds = prodIds,
+                productById = productById
+            )
+        }
+        val salesWithTableItems = tableSaleItems.map { it.saleId }.toSet()
+        val allSaleItems = tableSaleItems + embeddedSaleItems.filter { it.saleId !in salesWithTableItems }
+
+        // Fallback: if sale header had 0 amount/subtotal but linked saleItems have revenue, sum from saleItems!
+        val itemsBySaleId = allSaleItems.groupBy { it.saleId }
+        val sales = parsedSalesHeader.map { sale ->
+            if (sale.finalAmount > 0.0 || sale.subtotal > 0.0) {
+                sale
+            } else {
+                val items = itemsBySaleId[sale.id].orEmpty()
+                val itemsSum = items.sumOf { if (it.subtotal > 0.0) it.subtotal else it.unitPrice * it.quantity }
+                val itemsAdmin = items.sumOf { it.storeAdminFee }
+                val itemsProv = items.sumOf { it.providerAdminFee }
+                val itemsAgent = items.sumOf { it.agentCommission }
+                if (itemsSum > 0.0 || itemsAdmin > 0.0) {
+                    val effStoreAdmin = if (sale.storeAdminFee > 0.0) sale.storeAdminFee else itemsAdmin
+                    val effProvAdmin = if (sale.providerAdminFee > 0.0) sale.providerAdminFee else itemsProv
+                    val effAgentComm = if (sale.agentCommission > 0.0) sale.agentCommission else itemsAgent
+                    val effFinal = (itemsSum + effStoreAdmin + sale.tax + sale.shippingCost + sale.additionalFee - sale.discount - sale.promoDiscount)
+                        .coerceAtLeast(0.0)
+                    sale.copy(
+                        subtotal = itemsSum,
+                        finalAmount = effFinal,
+                        storeAdminFee = effStoreAdmin,
+                        providerAdminFee = effProvAdmin,
+                        agentCommission = effAgentComm
+                    )
+                } else {
+                    sale
+                }
+            }
+        }
+
+        val embeddedPurchaseItems = mutableListOf<PurchaseItemEntity>()
+        val purchaseIdByInvoice = linkedMapOf<String, Long>()
+        val parsedPurchasesHeader = pickRows(
+            rawTables, tableRoles, "Pembelian / Kulakan",
+            "purchases", "purchase", "pembelian", "kulakan", "restock", "stock_in", "barang_masuk", "po", "purchase_orders", "belanja_stok"
+        ).mapIndexed { idx, o ->
+            val purId = purIds.register(optRawId(o, "id", "purchaseId", "idPembelian"))
+            val invoice = optStr(o, "invoiceNumber", "noFaktur", "invoice", "noNota").ifBlank { "PO-${idx + 1}" }
+            purchaseIdByInvoice[invoice.lowercase(Locale.US)] = purId
+            val subtotal = optDouble(o, "subtotal", "subTotal") ?: 0.0
+            val finalAmt = optDouble(o, "finalAmount", "total", "grandTotal", "totalBayar", "totalHarga", "amount", "nominal") ?: subtotal
+
+            val nestedArr = optNestedArray(o, "items", "purchaseItems", "details", "detail", "products")
+            if (nestedArr != null) {
+                for (j in 0 until nestedArr.length()) {
+                    nestedArr.optJSONObject(j)?.let { itemObj ->
+                        val qty = optDouble(itemObj, "quantity", "qty", "jumlah") ?: 1.0
+                        val cost = optDouble(itemObj, "purchasePrice", "hargaBeli", "harga", "modal", "cost") ?: 0.0
+                        embeddedPurchaseItems.add(
+                            PurchaseItemEntity(
+                                id = embeddedPurchaseItems.size + 1L,
+                                purchaseId = purId,
+                                productId = prodIds.lookup(optRawId(itemObj, "productId", "barangId")) ?: 0L,
+                                productName = optStr(itemObj, "productName", "namaBarang", "name").ifBlank { "Barang" },
+                                quantity = qty,
+                                unit = optStr(itemObj, "unit", "satuan").ifBlank { "pcs" },
+                                purchasePrice = cost,
+                                subtotal = optDouble(itemObj, "subtotal", "total") ?: (qty * cost)
+                            )
+                        )
+                    }
+                }
+            }
+
+            PurchaseEntity(
+                id = purId,
+                invoiceNumber = invoice,
+                date = optDateMillis(o, "date", "tanggal", "createdAt", "timestamp") ?: System.currentTimeMillis(),
+                supplierId = supIds.lookup(optRawId(o, "supplierId", "idPemasok")),
+                supplierName = optStr(o, "supplierName", "namaSupplier", "pemasok").ifBlank { "Pemasok Umum" },
+                subtotal = if (subtotal > 0.0) subtotal else finalAmt,
+                discount = optDouble(o, "discount", "diskon") ?: 0.0,
+                additionalCost = optDouble(o, "additionalCost", "biayaLain", "ongkir") ?: 0.0,
+                finalAmount = finalAmt,
+                paymentMethod = optStr(o, "paymentMethod", "metodeBayar").ifBlank { "TUNAI" },
+                paymentStatus = optStr(o, "paymentStatus", "statusBayar").ifBlank { "LUNAS" },
+                status = optStr(o, "status").ifBlank { "DITERIMA" },
+                notes = optStr(o, "notes", "catatan", "keterangan")
+            )
+        }
+
+        val tablePurchaseItems = pickRows(
+            rawTables, tableRoles, "Detail Pembelian",
+            "purchase_items", "purchase_item", "detail_pembelian", "pembelian_detail", "kulakan_detail", "detail_kulakan", "po_items"
+        ).mapIndexed { idx, o ->
+            val rawPurId = optRawId(o, "purchaseId", "pembelianId", "idPembelian")
+            val fkInv = optStr(o, "invoiceNumber", "noFaktur").lowercase(Locale.US)
+            val resolvedPurId = purIds.lookup(rawPurId) ?: purchaseIdByInvoice[fkInv] ?: 0L
+            val qty = optDouble(o, "quantity", "qty", "jumlah") ?: 1.0
+            val cost = optDouble(o, "purchasePrice", "hargaBeli", "harga", "modal", "cost") ?: 0.0
+            PurchaseItemEntity(
+                id = optLong(o, "id") ?: (idx + 1L),
+                purchaseId = resolvedPurId,
+                productId = prodIds.lookup(optRawId(o, "productId", "barangId", "idBarang")) ?: 0L,
+                productName = optStr(o, "productName", "namaBarang", "name").ifBlank { "Barang" },
+                quantity = qty,
+                unit = optStr(o, "unit", "satuan").ifBlank { "pcs" },
+                purchasePrice = cost,
+                subtotal = optDouble(o, "subtotal", "total") ?: (qty * cost)
+            )
+        }
+        val purchaseItems = if (tablePurchaseItems.isNotEmpty()) tablePurchaseItems else embeddedPurchaseItems
+        val purItemsById = purchaseItems.groupBy { it.purchaseId }
+        val purchases = parsedPurchasesHeader.map { p ->
+            if (p.finalAmount > 0.0) p else {
+                val sum = purItemsById[p.id].orEmpty().sumOf { it.subtotal }
+                if (sum > 0.0) p.copy(subtotal = sum, finalAmount = (sum + p.additionalCost - p.discount).coerceAtLeast(0.0)) else p
+            }
+        }
+
+        val directExpenses = pickRows(
+            rawTables, tableRoles, "Pengeluaran",
+            "expenses", "expense", "pengeluaran", "biaya", "biaya_operasional", "operasional",
+            "kas_keluar", "uang_keluar", "expense_transactions", "pengeluaran_toko"
+        ).mapIndexed { idx, o ->
+            ExpenseEntity(
+                id = optLong(o, "id") ?: (idx + 1L),
+                category = optStr(o, "category", "kategori", "nama", "name", "judul", "title", "keperluan").ifBlank { "Operasional" },
+                amount = optDouble(o, "amount", "jumlah", "nominal", "total", "biaya", "nilai", "keluar", "expense") ?: 0.0,
+                date = optDateMillis(o, "date", "tanggal", "tgl", "createdAt", "timestamp") ?: System.currentTimeMillis(),
+                notes = optStr(o, "notes", "catatan", "keterangan", "deskripsi"),
+                paymentSource = optStr(o, "paymentSource", "sumberKas", "metode").ifBlank { "Kas Toko" },
+                recordedBy = optStr(o, "recordedBy", "oleh", "user").ifBlank { "Admin" }
+            )
+        }
+
+        val directIncomes = pickRows(
+            rawTables, tableRoles, "Pemasukan Lain",
+            "incomes", "income", "pendapatan", "pemasukan", "pemasukan_lain", "pendapatan_lain",
+            "kas_masuk", "uang_masuk", "other_incomes", "income_transactions"
+        ).mapIndexed { idx, o ->
+            IncomeEntity(
+                id = optLong(o, "id") ?: (idx + 1L),
+                source = optStr(o, "source", "sumber", "kategori", "category", "nama", "name", "judul").ifBlank { "Lainnya" },
+                amount = optDouble(o, "amount", "jumlah", "nominal", "total", "nilai", "masuk", "income") ?: 0.0,
+                date = optDateMillis(o, "date", "tanggal", "tgl", "createdAt", "timestamp") ?: System.currentTimeMillis(),
+                notes = optStr(o, "notes", "catatan", "keterangan"),
+                recordedBy = optStr(o, "recordedBy", "oleh", "user").ifBlank { "Admin" }
+            )
+        }
+
+        // Also inspect unified cash-flow / ledger / mutation tables for expenses & non-sale incomes
+        val flowExpenses = mutableListOf<ExpenseEntity>()
+        val flowIncomes = mutableListOf<IncomeEntity>()
+        val cashFlowRows = pickRows(
+            rawTables, tableRoles, "Arus Kas / Mutasi",
+            "cash_flows", "cash_flow", "arus_kas", "keuangan", "cashbook", "buku_kas",
+            "cash_mutations", "mutasi_kas", "finance_records", "ledger", "transactions_log"
+        )
+        cashFlowRows.forEachIndexed { idx, o ->
+            val typeStr = optStr(o, "type", "jenis", "flowType", "mutationType", "direction", "kategoriKas").uppercase(Locale.US)
+            val noteStr = optStr(o, "notes", "catatan", "keterangan", "description", "title", "name")
+            val dateVal = optDateMillis(o, "date", "tanggal", "createdAt", "timestamp") ?: System.currentTimeMillis()
+            val outAmt = optDouble(o, "keluar", "credit", "kredit", "expense")
+            val inAmt = optDouble(o, "masuk", "debit", "debet", "income")
+            val signedAmt = optDouble(o, "amount", "nominal", "jumlah", "total", "nilai")
+
+            when {
+                outAmt != null && outAmt > 0.0 -> {
+                    flowExpenses.add(
+                        ExpenseEntity(
+                            id = 10000L + idx,
+                            category = optStr(o, "category", "kategori", "title").ifBlank { "Arus Kas Keluar" },
+                            amount = outAmt,
+                            date = dateVal,
+                            notes = noteStr
+                        )
+                    )
+                }
+                inAmt != null && inAmt > 0.0 && !typeStr.contains("SALE") && !typeStr.contains("PENJUALAN") -> {
+                    flowIncomes.add(
+                        IncomeEntity(
+                            id = 10000L + idx,
+                            source = optStr(o, "source", "category", "kategori", "title").ifBlank { "Arus Kas Masuk" },
+                            amount = inAmt,
+                            date = dateVal,
+                            notes = noteStr
+                        )
+                    )
+                }
+                signedAmt != null && signedAmt != 0.0 -> {
+                    if (typeStr.contains("EXPENSE") || typeStr.contains("OUT") || typeStr.contains("KELUAR") ||
+                        typeStr.contains("PENGELUARAN") || typeStr.contains("BIAYA") || signedAmt < 0.0
+                    ) {
+                        if (!typeStr.contains("PURCHASE") && !typeStr.contains("PEMBELIAN") && !typeStr.contains("TRANSFER")) {
+                            flowExpenses.add(
+                                ExpenseEntity(
+                                    id = 10000L + idx,
+                                    category = optStr(o, "category", "kategori", "title").ifBlank { "Pengeluaran Kas" },
+                                    amount = kotlin.math.abs(signedAmt),
+                                    date = dateVal,
+                                    notes = noteStr
+                                )
+                            )
+                        }
+                    } else if ((typeStr.contains("INCOME") || typeStr.contains("MASUK") || typeStr.contains("PEMASUKAN") ||
+                            typeStr.contains("PENDAPATAN") || typeStr.contains("FEE")) &&
+                        !typeStr.contains("SALE") && !typeStr.contains("PENJUALAN")
+                    ) {
+                        flowIncomes.add(
+                            IncomeEntity(
+                                id = 10000L + idx,
+                                source = optStr(o, "source", "category", "kategori", "title").ifBlank { "Pemasukan Kas" },
+                                amount = kotlin.math.abs(signedAmt),
+                                date = dateVal,
+                                notes = noteStr
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        val expenses = (directExpenses + rawExpensesFromTransactions + flowExpenses).filter { it.amount > 0.0 }
+        val incomes = (directIncomes + rawIncomesFromTransactions + flowIncomes).filter { it.amount > 0.0 }
+
+        val cashTransfers = pickRows(
+            rawTables, tableRoles, "Transfer Kas",
+            "cash_transfers", "transfer_kas", "mutasi_transfer"
+        ).mapIndexed { idx, o ->
+            CashTransferEntity(
+                id = optLong(o, "id") ?: (idx + 1L),
+                fromAccountId = cashIds.lookup(optRawId(o, "fromAccountId", "dariKasId")) ?: 0L,
+                fromAccountName = optStr(o, "fromAccountName", "dariKas").ifBlank { "Kas Asal" },
+                toAccountId = cashIds.lookup(optRawId(o, "toAccountId", "keKasId")) ?: 0L,
+                toAccountName = optStr(o, "toAccountName", "keKas").ifBlank { "Kas Tujuan" },
+                amount = optDouble(o, "amount", "jumlah", "nominal") ?: 0.0,
+                notes = optStr(o, "notes", "catatan", "keterangan"),
+                date = optDateMillis(o, "date", "tanggal", "createdAt") ?: System.currentTimeMillis()
+            )
+        }
+
+        val debtPayments = pickRows(
+            rawTables, tableRoles, "Pembayaran Utang/Piutang",
+            "debt_payments", "pembayaran_utang", "bayar_utang", "bayar_piutang", "kasbon_payments"
+        ).mapIndexed { idx, o ->
+            DebtPaymentEntity(
+                id = optLong(o, "id") ?: (idx + 1L),
+                type = optStr(o, "type", "tipe", "jenis").ifBlank { "PIUTANG_PELANGGAN" },
+                referenceInvoice = optStr(o, "referenceInvoice", "noNota"),
+                partyId = optLong(o, "partyId"),
+                partyName = optStr(o, "partyName", "nama").ifBlank { "-" },
+                amount = optDouble(o, "amount", "jumlah", "nominal") ?: 0.0,
+                date = optDateMillis(o, "date", "tanggal", "createdAt") ?: System.currentTimeMillis(),
+                paymentMethod = optStr(o, "paymentMethod", "metodeBayar").ifBlank { "TUNAI" },
+                notes = optStr(o, "notes", "catatan")
+            )
+        }
+
+        val storeRow = pickRows(
+            rawTables, tableRoles, "Profil Toko",
+            "store_profiles", "store_profile", "toko", "profile", "store", "stores", "shop", "outlet", "business"
+        ).firstOrNull()
+        val storeProfile = storeRow?.let { o ->
+            StoreProfileEntity(
+                id = optLong(o, "id") ?: 1L,
+                name = optStr(o, "name", "nama", "namaToko", "storeName", "shopName", "businessName").ifBlank { "Toko KasGo" },
+                address = optStr(o, "address", "alamat"),
+                phone = optStr(o, "phone", "noHp", "telepon", "hp"),
+                businessType = optStr(o, "businessType", "tipeUsaha").ifBlank { "keduanya" },
+                receiptFooter = optStr(o, "receiptFooter", "footerStruk").ifBlank { "Terima kasih!" }
+            )
+        }
+
+        val tableDiagnostics = rawTables.entries
+            .sortedByDescending { it.value.size }
+            .map { (tableName, rows) ->
+                val cols = linkedSetOf<String>()
+                rows.take(5).forEach { row ->
+                    val it = row.keys()
+                    while (it.hasNext()) cols.add(it.next())
+                }
+                val firstRow = rows.firstOrNull()
+                val preview = if (firstRow != null) {
+                    cols.take(10).joinToString(" | ") { col ->
+                        val v = firstRow.opt(col)?.toString()?.take(36) ?: "null"
+                        "$col=$v"
+                    }
+                } else "(tabel kosong)"
+                KasGoTableDiagnostic(
+                    tableName = tableName,
+                    mappedRole = tableRoles[tableName] ?: "Tabel Lainnya",
+                    rowCount = rows.size,
+                    columns = cols.toList(),
+                    sampleRowPreview = preview
+                )
+            }
+
+        val appVersion = manifest?.let { optStr(it, "appVersion", "version") }.orEmpty()
+        val storeHint = manifest?.let { optStr(it, "storeName", "storeNameHint", "toko", "shopName") }.orEmpty()
+        val createdAt = manifest?.let { optDateMillis(it, "createdAtMillis", "createdAt", "timestamp", "exportedAt") } ?: 0L
 
         return KasGoBackupAnalytics.buildInspection(
             fileName = fileName,
@@ -546,7 +873,7 @@ object KasGoBackupReader {
             categories = categories,
             products = products,
             sales = sales,
-            saleItems = saleItems,
+            saleItems = allSaleItems,
             purchases = purchases,
             purchaseItems = purchaseItems,
             expenses = expenses,
@@ -556,25 +883,99 @@ object KasGoBackupReader {
             customers = customers,
             suppliers = suppliers,
             debtPayments = debtPayments,
-            rawTableCounts = rawCounts
+            rawTableCounts = rawCounts,
+            tableDiagnostics = tableDiagnostics,
+            saleDirectCosts = saleDirectCosts,
+            saleDirectProfits = saleDirectProfits
+        )
+    }
+
+    private fun parseSaleItemObject(
+        o: JSONObject,
+        fallbackIndex: Int,
+        resolvedSaleId: Long,
+        prodIds: TableIdResolver,
+        productById: Map<Long, ProductEntity>
+    ): SaleItemEntity {
+        val rawProdId = optRawId(o, "productId", "barangId", "idBarang", "itemId")
+        val pId = prodIds.lookup(rawProdId) ?: 0L
+        val matchedProd = productById[pId]
+        val qty = optDouble(o, "quantity", "qty", "jumlah", "count") ?: 1.0
+        val unitPrice = optDouble(o, "unitPrice", "hargaJual", "harga", "price", "sellPrice", "hargaSatuan")
+            ?: matchedProd?.sellingPrice ?: 0.0
+        val rawSub = optDouble(o, "subtotal", "total", "totalHarga", "lineTotal", "amount", "netTotal")
+        val subtotal = if (rawSub != null && rawSub > 0.0) rawSub else (unitPrice * qty)
+        val costSnap = optDouble(
+            o, "purchasePriceSnapshot", "hargaBeli", "hargaModal", "modal", "cost", "costPrice", "hpp", "buyPrice"
+        ) ?: matchedProd?.purchasePrice ?: 0.0
+        return SaleItemEntity(
+            id = optLong(o, "id") ?: (fallbackIndex + 1L),
+            saleId = resolvedSaleId,
+            productId = pId,
+            productName = optStr(o, "productName", "namaBarang", "name", "itemName", "title")
+                .ifBlank { matchedProd?.name ?: "Produk" },
+            quantity = qty,
+            unit = optStr(o, "unit", "satuan").ifBlank { matchedProd?.baseUnit ?: "pcs" },
+            unitPrice = unitPrice,
+            subtotal = subtotal,
+            purchasePriceSnapshot = costSnap,
+            variantName = optStr(o, "variantName", "varian"),
+            serviceNominal = optDouble(o, "serviceNominal", "nominal"),
+            storeAdminFee = optDouble(o, "storeAdminFee", "adminToko", "biayaAdmin", "adminFee") ?: 0.0,
+            providerAdminFee = optDouble(o, "providerAdminFee", "adminProvider", "biayaProvider") ?: 0.0,
+            agentCommission = optDouble(o, "agentCommission", "komisi", "komisiAgen") ?: 0.0
         )
     }
 
     private fun pickRows(
         tables: Map<String, List<JSONObject>>,
+        roleRegistry: MutableMap<String, String>,
+        roleLabel: String,
         vararg aliases: String
     ): List<JSONObject> {
         val merged = mutableListOf<JSONObject>()
-        val normalizedMap = tables.entries.associateBy { it.key.trim().lowercase(Locale.US) }
+        val normalizedMap = tables.entries.associateBy { normalizeKey(it.key) }
+        val seenTables = mutableSetOf<String>()
         aliases.forEach { alias ->
-            normalizedMap[alias.lowercase(Locale.US)]?.value?.let { merged.addAll(it) }
+            val entry = normalizedMap[normalizeKey(alias)]
+            if (entry != null && seenTables.add(entry.key)) {
+                roleRegistry[entry.key] = roleLabel
+                merged.addAll(entry.value)
+            }
         }
         return merged
     }
 
+    private fun optRawId(o: JSONObject, vararg keys: String): String {
+        keys.forEach { k ->
+            val keyMatch = findKeyFlexible(o, k)
+            if (keyMatch != null && !o.isNull(keyMatch)) {
+                val raw = o.opt(keyMatch)?.toString()?.trim().orEmpty()
+                if (raw.isNotBlank() && !raw.equals("null", ignoreCase = true)) {
+                    return raw
+                }
+            }
+        }
+        return ""
+    }
+
+    private fun optNestedArray(o: JSONObject, vararg keys: String): JSONArray? {
+        keys.forEach { k ->
+            val keyMatch = findKeyFlexible(o, k)
+            if (keyMatch != null && !o.isNull(keyMatch)) {
+                o.optJSONArray(keyMatch)?.let { return it }
+                val str = o.optString(keyMatch, "").trim()
+                if (str.startsWith("[")) {
+                    runCatching { return JSONArray(str) }
+                }
+            }
+        }
+        return null
+    }
+
     private fun optStr(o: JSONObject, vararg keys: String): String {
         keys.forEach { k ->
-            val keyMatch = findKeyCaseInsensitive(o, k)
+            val keyMatch = findKeyFlexible(o, k)
             if (keyMatch != null && !o.isNull(keyMatch)) {
                 val raw = o.opt(keyMatch)?.toString()?.trim().orEmpty()
                 if (raw.isNotBlank() && !raw.equals("null", ignoreCase = true)) {
@@ -587,7 +988,7 @@ object KasGoBackupReader {
 
     private fun optLong(o: JSONObject, vararg keys: String): Long? {
         keys.forEach { k ->
-            val keyMatch = findKeyCaseInsensitive(o, k)
+            val keyMatch = findKeyFlexible(o, k)
             if (keyMatch != null && !o.isNull(keyMatch)) {
                 val v = o.opt(keyMatch)
                 when (v) {
@@ -601,7 +1002,7 @@ object KasGoBackupReader {
 
     private fun optDouble(o: JSONObject, vararg keys: String): Double? {
         keys.forEach { k ->
-            val keyMatch = findKeyCaseInsensitive(o, k)
+            val keyMatch = findKeyFlexible(o, k)
             if (keyMatch != null && !o.isNull(keyMatch)) {
                 val v = o.opt(keyMatch)
                 when (v) {
@@ -615,7 +1016,7 @@ object KasGoBackupReader {
 
     private fun optBool(o: JSONObject, vararg keys: String, default: Boolean): Boolean {
         keys.forEach { k ->
-            val keyMatch = findKeyCaseInsensitive(o, k)
+            val keyMatch = findKeyFlexible(o, k)
             if (keyMatch != null && !o.isNull(keyMatch)) {
                 val v = o.opt(keyMatch)
                 when (v) {
@@ -634,7 +1035,7 @@ object KasGoBackupReader {
 
     private fun optDateMillis(o: JSONObject, vararg keys: String): Long? {
         keys.forEach { k ->
-            val keyMatch = findKeyCaseInsensitive(o, k)
+            val keyMatch = findKeyFlexible(o, k)
             if (keyMatch != null && !o.isNull(keyMatch)) {
                 val v = o.opt(keyMatch)
                 when (v) {
@@ -660,29 +1061,48 @@ object KasGoBackupReader {
         return null
     }
 
-    private fun findKeyCaseInsensitive(o: JSONObject, target: String): String? {
+    private fun normalizeKey(key: String): String =
+        key.replace("_", "").replace("-", "").replace(" ", "").lowercase(Locale.US)
+
+    private fun findKeyFlexible(o: JSONObject, target: String): String? {
         if (o.has(target)) return target
-        val it = o.keys()
-        while (it.hasNext()) {
-            val k = it.next()
+        val targetNorm = normalizeKey(target)
+        val keys = o.keys()
+        var normalizedMatch: String? = null
+        while (keys.hasNext()) {
+            val k = keys.next()
             if (k.equals(target, ignoreCase = true)) return k
+            if (normalizedMatch == null && normalizeKey(k) == targetNorm) {
+                normalizedMatch = k
+            }
         }
-        return null
+        return normalizedMatch
     }
 
-    private fun parseFlexibleDouble(raw: String): Double? {
+    internal fun parseFlexibleDouble(raw: String): Double? {
         var s = raw.trim()
             .replace("Rp", "", ignoreCase = true)
             .replace("IDR", "", ignoreCase = true)
             .replace(" ", "")
         if (s.isBlank()) return null
-        // Indonesian thousands separator e.g. 15.000 or 1.250.000
-        if (Regex("^-?\\d{1,3}(\\.\\d{3})+$").matches(s)) {
-            s = s.replace(".", "")
-        } else if (s.contains(",") && !s.contains(".")) {
-            s = s.replace(",", ".")
+        return when {
+            // Indonesian: 1.250.000,50 or 15.000,00
+            Regex("^-?\\d{1,3}(\\.\\d{3})+,\\d+$").matches(s) ->
+                s.replace(".", "").replace(",", ".").toDoubleOrNull()
+            // US/International: 1,250,000.50 or 15,000.00
+            Regex("^-?\\d{1,3}(,\\d{3})+\\.\\d+$").matches(s) ->
+                s.replace(",", "").toDoubleOrNull()
+            // Indonesian pure thousands: 15.000 or 1.250.000
+            Regex("^-?\\d{1,3}(\\.\\d{3})+$").matches(s) ->
+                s.replace(".", "").toDoubleOrNull()
+            // US pure thousands: 15,000 or 1,250,000
+            Regex("^-?\\d{1,3}(,\\d{3})+$").matches(s) ->
+                s.replace(",", "").toDoubleOrNull()
+            // Decimal comma without thousands separator: 12,5
+            s.contains(",") && !s.contains(".") ->
+                s.replace(",", ".").toDoubleOrNull()
+            else -> s.toDoubleOrNull()
         }
-        return s.toDoubleOrNull()
     }
 
     private fun isZipHeader(bytes: ByteArray): Boolean =

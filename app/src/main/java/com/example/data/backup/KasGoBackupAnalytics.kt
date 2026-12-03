@@ -36,7 +36,10 @@ object KasGoBackupAnalytics {
         customers: List<CustomerEntity>,
         suppliers: List<SupplierEntity>,
         debtPayments: List<DebtPaymentEntity>,
-        rawTableCounts: Map<String, Int>
+        rawTableCounts: Map<String, Int>,
+        tableDiagnostics: List<KasGoTableDiagnostic> = emptyList(),
+        saleDirectCosts: Map<Long, Double> = emptyMap(),
+        saleDirectProfits: Map<Long, Double> = emptyMap()
     ): KasGoBackupInspection {
         val allDates = buildList {
             sales.forEach { if (it.date > 0L) add(it.date) }
@@ -62,7 +65,9 @@ object KasGoBackupAnalytics {
             saleItems = saleItems,
             products = products,
             expenses = expenses,
-            incomes = incomes
+            incomes = incomes,
+            saleDirectCosts = saleDirectCosts,
+            saleDirectProfits = saleDirectProfits
         )
         val topProducts = computeTopProducts(sales, saleItems, products)
         val paymentBreakdown = computePaymentBreakdown(sales)
@@ -108,6 +113,9 @@ object KasGoBackupAnalytics {
             suppliers = suppliers,
             debtPayments = debtPayments.sortedByDescending { it.date },
             rawTableCounts = rawTableCounts,
+            tableDiagnostics = tableDiagnostics,
+            saleDirectCosts = saleDirectCosts,
+            saleDirectProfits = saleDirectProfits,
             allTimeProfitLoss = allTimePl,
             topProducts = topProducts,
             paymentBreakdown = paymentBreakdown,
@@ -141,7 +149,9 @@ object KasGoBackupAnalytics {
         saleItems: List<SaleItemEntity>,
         products: List<ProductEntity>,
         expenses: List<ExpenseEntity>,
-        incomes: List<IncomeEntity>
+        incomes: List<IncomeEntity>,
+        saleDirectCosts: Map<Long, Double> = emptyMap(),
+        saleDirectProfits: Map<Long, Double> = emptyMap()
     ): KasGoAllTimeProfitLoss {
         val activeSales = sales.filter { isCompletedSale(it.status) }
         val itemsBySaleId = saleItems.groupBy { it.saleId }
@@ -218,14 +228,20 @@ object KasGoBackupAnalytics {
                     }
                 }
             } else {
-                val estCost = sale.subtotal * 0.72
+                val directCost = saleDirectCosts[sale.id]
+                val directProfit = saleDirectProfits[sale.id]
+                val estCost = when {
+                    directCost != null && directCost >= 0.0 -> directCost
+                    directProfit != null -> (sale.finalAmount - sale.providerAdminFee - directProfit).coerceAtLeast(0.0)
+                    else -> sale.subtotal * 0.72
+                }
                 totalCogs += estCost
                 if (sale.storeAdminFee > 0.0 || sale.providerAdminFee > 0.0 || sale.agentCommission > 0.0) {
                     digitalSales += sale.finalAmount
-                    digitalGrossProfit += (sale.storeAdminFee + sale.agentCommission - sale.providerAdminFee)
+                    digitalGrossProfit += directProfit ?: (sale.storeAdminFee + sale.agentCommission - sale.providerAdminFee)
                 } else {
                     physicalSales += sale.finalAmount
-                    physicalGrossProfit += (sale.finalAmount - estCost)
+                    physicalGrossProfit += directProfit ?: (sale.finalAmount - estCost)
                 }
             }
         }

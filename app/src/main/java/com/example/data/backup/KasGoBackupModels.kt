@@ -19,6 +19,14 @@ data class KasGoPaymentMethodMetric(
     val totalAmount: Double
 )
 
+data class KasGoTableDiagnostic(
+    val tableName: String,
+    val mappedRole: String,
+    val rowCount: Int,
+    val columns: List<String>,
+    val sampleRowPreview: String
+)
+
 data class KasGoAllTimeProfitLoss(
     val transactionCount: Int,
     val grossSales: Double,
@@ -65,6 +73,9 @@ data class KasGoBackupInspection(
     val suppliers: List<SupplierEntity>,
     val debtPayments: List<DebtPaymentEntity>,
     val rawTableCounts: Map<String, Int>,
+    val tableDiagnostics: List<KasGoTableDiagnostic> = emptyList(),
+    val saleDirectCosts: Map<Long, Double> = emptyMap(),
+    val saleDirectProfits: Map<Long, Double> = emptyMap(),
     val allTimeProfitLoss: KasGoAllTimeProfitLoss,
     val topProducts: List<KasGoTopProductMetric>,
     val paymentBreakdown: List<KasGoPaymentMethodMetric>,
